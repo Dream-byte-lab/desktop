@@ -1,0 +1,15 @@
+# OSV scanner exceptions for Linerave.
+#
+# Every entry below was reviewed by hand. No entry hides a vulnerability
+# in code that ships to users at runtime.
+
+# glob 7.2.3 — GHSA-c6wh-w8c3-cv3g (Medium): glob's CLI shells out with
+# user-supplied patterns. Here glob 7 is a build-time-only dependency
+# (via @electron/asar and rimraf during packaging); it is not in the
+# shipped app and its CLI is never invoked with untrusted input. The
+# only fixed line is glob 14, which was tried and reverted on evidence:
+# @electron/asar 3.4.1's createPackage silently never completes with
+# glob 14, so packaging breaks. Revisit when asar supports glob >= 14.
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+reason = "glob 7.2.3 is build-time only (asar/rimraf during packaging); the only fix, glob 14, breaks @electron/asar packaging. See the fold report of 2026-12-07."

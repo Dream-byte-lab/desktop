@@ -20,7 +20,7 @@ paths = ["electron/libsecret\\.ts"]
 # locations (which still exist in git history) and the current ones.
 [[allowlists]]
 description = "public YouTube web-client API key in the YouTube session and po-token code (client identifier shipped in every YouTube client)"
-rules = ["generic-api-key"]
+rules = ["generic-api-key", "gcp-api-key"]
 paths = [
   "electron/youtube/web-minter\\.ts",
   "electron/youtube/tv-session\\.ts",
