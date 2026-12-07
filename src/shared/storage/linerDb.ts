@@ -53,6 +53,11 @@ export interface CachedLyricsRecord {
   updatedAt: number;
   userLocked?: boolean;
   stale?: boolean;
+  // Wave 4 (wrong-lyrics remedy): the user's explicit source pick and
+  // wrong-source mark for this track, as normalized provider keys —
+  // device-local, never sent anywhere (see lyricsLibrary)
+  userProvider?: string;
+  wrongProvider?: { provider: string; markedAt: number };
 }
 
 export interface CachedArtistRecord {

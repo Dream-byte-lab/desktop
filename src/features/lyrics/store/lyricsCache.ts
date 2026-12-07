@@ -11,6 +11,14 @@ export interface CachedLyricsItem {
   providers?: Record<string, LyricsCandidate>;
   availableProviders?: LyricsProviderOption[];
   timestamp: number;
+  // Wave 4 (wrong-lyrics remedy): the user's explicit source pick and
+  // wrong-source mark for this track, as normalized provider keys. Both
+  // are device-local — they ride the lyrics record in linerDb alongside
+  // this item (see lyricsLibrary), are carried forward across re-sets,
+  // and steer only what the fetch displays for this track — nothing is
+  // ever sent anywhere.
+  userProvider?: string;
+  wrongProvider?: { provider: string; markedAt: number };
 }
 
 const LEGACY_ITEM_PREFIXES = ["liner_lyrics_v2_item_", "liner_lyrics_item_"];
@@ -137,6 +145,68 @@ export function isBetterLyricsCandidate(
   return compareLyricsCandidates(next, current) < 0;
 }
 
+// Wave 4 (wrong-lyrics remedy): pure display resolution for a cached
+// candidate. Given the item's stored candidate, the assembled provider
+// options and the user's persisted pick / wrong-source mark, decide
+// which candidate the fetch should DISPLAY:
+//
+// - a persisted pick wins outright — a manual choice stands, even of
+//   the source the user also marked wrong (the mark only steers the
+//   automatic choice). A pick whose provider is not in the assembly
+//   cannot be shown and is inert.
+// - otherwise, if the stored candidate comes from the marked source
+//   and the assembly holds another option, the best unmarked option
+//   is displayed instead.
+// - a marked sole source is still returned — a mark never leaves the
+//   user with nothing.
+// - with no pick and no mark against the stored candidate, the stored
+//   candidate is returned unchanged.
+//
+// Only the displayed candidate changes: candidate ranking, cache
+// writes and the no-lyrics outcome are unaffected.
+export function resolveDisplayedCachedCandidate(input: {
+  candidate: LyricsCandidate;
+  availableProviders?: LyricsProviderOption[];
+  userProvider?: string;
+  wrongProvider?: { provider: string; markedAt: number };
+}): LyricsCandidate {
+  const { candidate } = input;
+  const options =
+    input.availableProviders && input.availableProviders.length > 0
+      ? input.availableProviders
+      : [
+          {
+            provider: candidate.provider,
+            syncLevel: candidate.syncLevel,
+            quality: candidate.quality.total,
+            candidate,
+          },
+        ];
+
+  const pickKey = input.userProvider
+    ? normalizeProviderKey(input.userProvider)
+    : null;
+  if (pickKey) {
+    const picked = options.find(
+      (option) => normalizeProviderKey(option.provider) === pickKey,
+    );
+    if (picked?.candidate) return picked.candidate;
+  }
+
+  const wrongKey = input.wrongProvider
+    ? normalizeProviderKey(input.wrongProvider.provider)
+    : null;
+  if (wrongKey && normalizeProviderKey(candidate.provider) === wrongKey) {
+    const bestUnmarked = options.find(
+      (option) =>
+        option.candidate && normalizeProviderKey(option.provider) !== wrongKey,
+    );
+    if (bestUnmarked?.candidate) return bestUnmarked.candidate;
+  }
+
+  return candidate;
+}
+
 function normalizeProviderKey(provider: string): string {
   return provider.toLowerCase().trim();
 }
@@ -220,6 +290,9 @@ class LyricsCache {
       providers,
       availableProviders,
       timestamp: Date.now(),
+      // Wave 4: the pick and the mark ride through a re-set
+      userProvider: existing?.userProvider,
+      wrongProvider: existing?.wrongProvider,
     };
 
     this.remember(item);
@@ -267,9 +340,47 @@ class LyricsCache {
       providers,
       availableProviders: validOptions,
       timestamp: Date.now(),
+      // Wave 4: the pick and the mark ride through a re-set
+      userProvider: existing?.userProvider,
+      wrongProvider: existing?.wrongProvider,
     };
 
     this.remember(item);
+  }
+
+  // Wave 4: persist the user's explicit provider pick for this track.
+  // Annotates the existing item in place (candidates, best choice and
+  // timestamp untouched). With no cached item there is no home for the
+  // pick and the call is a no-op — the pick then simply is not
+  // persisted for that play. lyricsLibrary mirrors the pick into the
+  // durable lyrics record.
+  rememberUserProvider(trackId: string, provider: string) {
+    const existing = this.get(trackId);
+    if (!existing) return;
+    const key = normalizeProviderKey(provider);
+    if (existing.userProvider === key) return;
+    this.items.set(trackId, { ...existing, userProvider: key });
+  }
+
+  // Wave 4: record that this track's named source is wrong. One mark
+  // per track — marking another source later replaces it. The mark
+  // never changes what is on screen; it only steers the fetch's
+  // automatic choice on later plays.
+  markWrongProvider(trackId: string, provider: string, markedAt = Date.now()) {
+    const existing = this.get(trackId);
+    if (!existing) return;
+    this.items.set(trackId, {
+      ...existing,
+      wrongProvider: { provider: normalizeProviderKey(provider), markedAt },
+    });
+  }
+
+  clearWrongProvider(trackId: string) {
+    const existing = this.get(trackId);
+    if (!existing?.wrongProvider) return;
+    const item = { ...existing };
+    delete item.wrongProvider;
+    this.items.set(trackId, item);
   }
 
   private remember(item: CachedLyricsItem) {

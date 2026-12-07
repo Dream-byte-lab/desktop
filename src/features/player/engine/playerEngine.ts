@@ -58,6 +58,7 @@ import {
   needsServerCheck,
   conditionalEtag,
   markLyricsChecked,
+  resolveDisplayedCachedCandidate,
   type CachedLyricsItem,
   type LyricsProviderOption,
 } from "@/features/lyrics";
@@ -1933,11 +1934,32 @@ class PlayerEngine {
     const held = await readHeldLyrics(trackId);
     if (token !== this.lyricsLoadToken || controller.signal.aborted) return;
 
+    // Wave 4 (wrong-lyrics remedy): the user's persisted pick and
+    // wrong-source mark for this track, read once — from the in-memory
+    // cache item when it holds them (freshest: a pick made moments ago
+    // lands there first), else from the held record. They steer only
+    // what is DISPLAYED at the decision points below; candidate
+    // ranking, cache writes and the no-lyrics outcome are exactly as
+    // before. When both are absent behaviour is unchanged.
+    const memoryCached = lyricsCache.get(trackId);
+    const userPickKey = memoryCached?.userProvider ?? held?.userProvider;
+    const wrongMark = memoryCached?.wrongProvider ?? held?.wrongProvider;
+    const wrongMarkKey = wrongMark?.provider;
+
     if (held) {
       bestCandidate = held.candidate;
+      // Wave 4: the displayed candidate honours the persisted pick /
+      // wrong-source mark; freshness and refresh decisions below still
+      // key off the held candidate itself
+      const shownCandidate = resolveDisplayedCachedCandidate({
+        candidate: held.candidate,
+        availableProviders: held.availableProviders,
+        userProvider: userPickKey,
+        wrongProvider: wrongMark,
+      });
       this.showLyricsCandidate(
         trackId,
-        held.candidate,
+        shownCandidate,
         held.availableProviders,
       );
       log(
@@ -1968,9 +1990,16 @@ class PlayerEngine {
         if (token !== this.lyricsLoadToken || controller.signal.aborted) return;
         const fresh = await readHeldLyrics(trackId);
         if (fresh && !needsServerCheck(fresh, Date.now())) {
+          // Wave 4: same pick / wrong-mark resolution as the held read
+          // above — the same decision reached by a different road
           this.showLyricsCandidate(
             trackId,
-            fresh.candidate,
+            resolveDisplayedCachedCandidate({
+              candidate: fresh.candidate,
+              availableProviders: fresh.availableProviders,
+              userProvider: fresh.userProvider ?? userPickKey,
+              wrongProvider: fresh.wrongProvider ?? wrongMark,
+            }),
             fresh.availableProviders,
           );
           return;
@@ -2020,8 +2049,25 @@ class PlayerEngine {
                 compareLyricsCandidates(a.candidate, b.candidate),
               );
 
-          if (replacing) lyricsCache.delete(trackId);
-          if (shouldCacheLyricsCandidate(candidate)) {
+          if (replacing) {
+            // Wave 4: the replace rebuilds the cache item from
+            // scratch; the pick and the mark ride through it
+            const priorItem = lyricsCache.get(trackId);
+            lyricsCache.delete(trackId);
+            if (shouldCacheLyricsCandidate(candidate)) {
+              lyricsCache.setProvider(trackId, candidate);
+            }
+            if (priorItem?.userProvider) {
+              lyricsCache.rememberUserProvider(trackId, priorItem.userProvider);
+            }
+            if (priorItem?.wrongProvider) {
+              lyricsCache.markWrongProvider(
+                trackId,
+                priorItem.wrongProvider.provider,
+                priorItem.wrongProvider.markedAt,
+              );
+            }
+          } else if (shouldCacheLyricsCandidate(candidate)) {
             lyricsCache.setProvider(trackId, candidate);
           }
 
@@ -2066,6 +2112,73 @@ class PlayerEngine {
               "lyrics",
               `skip worse candidate ${candidate.provider} q=${candidate.quality.total}`,
             );
+          }
+
+          // Wave 4: display steering at this same decision point. The
+          // quality-best bookkeeping above is untouched — it feeds the
+          // store writes and the no-lyrics outcome. What changes is
+          // only which assembled candidate is on screen: a persisted
+          // pick that is part of the assembly (this play's stream plus
+          // the options the play opened with) is shown — a manual
+          // choice stands, even of the marked source — and a marked
+          // source is passed over once an unmarked alternative has
+          // been assembled.
+          if (userPickKey || wrongMarkKey) {
+            const startOptions =
+              held?.availableProviders ??
+              memoryCached?.availableProviders ??
+              [];
+            const assembly = [...updatedProviders];
+            for (const option of startOptions) {
+              if (!assembly.some((p) => p.provider === option.provider)) {
+                assembly.push(option);
+              }
+            }
+            assembly.sort((a, b) =>
+              compareLyricsCandidates(a.candidate, b.candidate),
+            );
+            const displayState = useLyricsStore.getState();
+            const pickOption = userPickKey
+              ? assembly.find(
+                  (p) => p.provider.toLowerCase().trim() === userPickKey,
+                )
+              : undefined;
+            let steerTo: LyricsProviderOption | undefined;
+            if (pickOption) {
+              if (displayState.activeProvider !== pickOption.provider) {
+                steerTo = pickOption;
+              }
+            } else if (
+              wrongMarkKey &&
+              bestCandidate &&
+              bestCandidate.provider.toLowerCase().trim() === wrongMarkKey
+            ) {
+              const bestUnmarked = assembly.find(
+                (p) => p.provider.toLowerCase().trim() !== wrongMarkKey,
+              );
+              if (
+                bestUnmarked &&
+                displayState.activeProvider !== bestUnmarked.provider
+              ) {
+                steerTo = bestUnmarked;
+              }
+            }
+            if (steerTo) {
+              const steerParsed = parseRawLyrics(
+                steerTo.candidate.lyrics.content,
+                steerTo.candidate.lyrics.format,
+              );
+              useLyricsStore.getState().setLyricsState({
+                activeProvider: steerTo.provider,
+                availableProviders: assembly,
+                rawLyrics: steerTo.candidate.lyrics.content,
+                rawFormat: steerTo.candidate.lyrics.format,
+                braccatoLyrics: steerParsed.braccatoLyrics,
+                syncedLines: steerParsed.syncedLines,
+                plainLyrics: steerParsed.plainLyrics,
+                lyricsQuality: steerTo.candidate.quality.total,
+              });
+            }
           }
         } else if (event.type === "provider" && event.status === "error") {
           log(

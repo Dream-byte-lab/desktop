@@ -19,6 +19,7 @@ export {
   isBetterLyricsCandidate,
   isWordLevelSync,
   lyricsTtlMs,
+  resolveDisplayedCachedCandidate,
   type CachedLyricsItem,
 } from "./store/lyricsCache";
 export {
@@ -27,6 +28,9 @@ export {
   needsServerCheck,
   conditionalEtag,
   markLyricsChecked,
+  rememberUserProvider,
+  markWrongProvider,
+  clearWrongProvider,
   markLyricsStale,
   markAllLyricsStale,
   hasStoredLyrics,

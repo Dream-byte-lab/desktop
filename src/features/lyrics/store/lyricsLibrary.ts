@@ -21,6 +21,10 @@ export interface HeldLyrics {
   userLocked: boolean;
   stale: boolean;
   origin: HeldOrigin;
+  // Wave 4: the user's persisted pick / wrong-source mark for this
+  // track, when the durable record carries them
+  userProvider?: string;
+  wrongProvider?: { provider: string; markedAt: number };
 }
 
 function optionOf(candidate: LyricsCandidate): LyricsProviderOption {
@@ -59,6 +63,8 @@ export async function readHeldLyrics(
       userLocked: Boolean(record.userLocked),
       stale: Boolean(record.stale),
       origin: "cache",
+      ...(record.userProvider ? { userProvider: record.userProvider } : {}),
+      ...(record.wrongProvider ? { wrongProvider: record.wrongProvider } : {}),
     };
   }
   const saved = await readSavedLyrics(trackId, isLyricsCandidate);
@@ -82,8 +88,41 @@ export async function storeLyrics(
 ): Promise<void> {
   if (!shouldCacheLyricsCandidate(candidate)) return;
   const now = Date.now();
+  // Wave 4: a re-store rebuilds the cache item and the record from
+  // scratch — the user's pick and wrong-source mark must ride through
+  // it. They are read from whichever home currently holds them (the
+  // cache item first — freshest — then the durable record) and written
+  // back into both. The cache side is re-applied synchronously, before
+  // any await, so a caller reading the cache right after this call
+  // starts already sees them.
+  const priorItem = lyricsCache.get(trackId);
+  let userProvider = priorItem?.userProvider;
+  let wrongProvider = priorItem?.wrongProvider;
   lyricsCache.delete(trackId);
   lyricsCache.set(trackId, candidate, providers);
+  if (userProvider) lyricsCache.rememberUserProvider(trackId, userProvider);
+  if (wrongProvider) {
+    lyricsCache.markWrongProvider(
+      trackId,
+      wrongProvider.provider,
+      wrongProvider.markedAt,
+    );
+  }
+  if (!userProvider || !wrongProvider) {
+    const priorRecord = await linerDb.getLyrics(trackId).catch(() => null);
+    if (!userProvider && priorRecord?.userProvider) {
+      userProvider = priorRecord.userProvider;
+      lyricsCache.rememberUserProvider(trackId, userProvider);
+    }
+    if (!wrongProvider && priorRecord?.wrongProvider) {
+      wrongProvider = priorRecord.wrongProvider;
+      lyricsCache.markWrongProvider(
+        trackId,
+        wrongProvider.provider,
+        wrongProvider.markedAt,
+      );
+    }
+  }
   await linerDb
     .putLyrics({
       trackId,
@@ -95,6 +134,8 @@ export async function storeLyrics(
       rawFormat: candidate.lyrics.format,
       candidate,
       ...(etag ? { etag } : {}),
+      ...(userProvider ? { userProvider } : {}),
+      ...(wrongProvider ? { wrongProvider } : {}),
       lastCheckedAt: now,
       updatedAt: now,
     })
@@ -110,6 +151,54 @@ export async function storeLyrics(
 
 export async function markLyricsChecked(trackId: string): Promise<void> {
   await linerDb.updateLyricsChecked(trackId).catch(() => undefined);
+}
+
+// Wave 4 (wrong-lyrics remedy): the user's per-track provider pick and
+// wrong-source mark. The lyrics cache is their in-session home; these
+// helpers also mirror them into the durable lyrics record so they
+// survive restarts. Both stay on this device — nothing is sent
+// anywhere. With no cached item and no record there is no home for
+// them and the call is a no-op.
+export async function rememberUserProvider(
+  trackId: string,
+  provider: string,
+): Promise<void> {
+  lyricsCache.rememberUserProvider(trackId, provider);
+  const item = lyricsCache.get(trackId);
+  if (!item?.userProvider) return;
+  const record = await linerDb.getLyrics(trackId).catch(() => null);
+  if (!record || record.userProvider === item.userProvider) return;
+  await linerDb
+    .putLyrics({ ...record, userProvider: item.userProvider })
+    .catch(() => undefined);
+}
+
+export async function markWrongProvider(
+  trackId: string,
+  provider: string,
+): Promise<void> {
+  lyricsCache.markWrongProvider(trackId, provider);
+  const item = lyricsCache.get(trackId);
+  if (!item?.wrongProvider) return;
+  const record = await linerDb.getLyrics(trackId).catch(() => null);
+  if (
+    !record ||
+    record.wrongProvider?.provider === item.wrongProvider.provider
+  ) {
+    return;
+  }
+  await linerDb
+    .putLyrics({ ...record, wrongProvider: item.wrongProvider })
+    .catch(() => undefined);
+}
+
+export async function clearWrongProvider(trackId: string): Promise<void> {
+  lyricsCache.clearWrongProvider(trackId);
+  const record = await linerDb.getLyrics(trackId).catch(() => null);
+  if (!record?.wrongProvider) return;
+  await linerDb
+    .putLyrics({ ...record, wrongProvider: undefined })
+    .catch(() => undefined);
 }
 
 export async function markLyricsStale(trackIds: string[]): Promise<void> {

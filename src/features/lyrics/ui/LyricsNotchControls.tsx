@@ -8,7 +8,16 @@ import {
   RightLine,
 } from "@mingcute/react";
 import type { Lyric } from "@braccato/parsers";
-import { useLyricsStore } from "../store/lyricsStore";
+import {
+  useLyricsStore,
+  type LyricsProviderOption,
+} from "../store/lyricsStore";
+import { lyricsCache } from "../store/lyricsCache";
+import {
+  clearWrongProvider,
+  markWrongProvider,
+  rememberUserProvider,
+} from "../store/lyricsLibrary";
 import {
   LyricsProviderIsland,
   useOffsetControlVisible,
@@ -152,13 +161,34 @@ function NotchDivider() {
 }
 
 function ProviderSwitcher({ showSync }: { showSync: boolean }) {
+  const { t } = useTranslation();
   const sync = useSyncLevel();
   const availableProviders = useLyricsStore((s) => s.availableProviders);
   const activeProvider = useLyricsStore((s) => s.activeProvider);
   const selectProvider = useLyricsStore((s) => s.selectProvider);
+  const currentLyricsTrackId = useLyricsStore((s) => s.currentLyricsTrackId);
+
+  // Wave 4 (wrong-lyrics remedy): the wrong-source mark for the
+  // current track, read from the lyrics cache — its in-session home;
+  // the writes below also mirror it into the durable lyrics record.
+  // It is refreshed when the track changes or the dropdown opens, and
+  // this switcher updates it directly when it writes a mark. Marking
+  // never changes what is on screen; it only steers later plays.
+  const [wrongProvider, setWrongProvider] = useState<{
+    provider: string;
+    markedAt: number;
+  } | null>(null);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setWrongProvider(
+      currentLyricsTrackId
+        ? (lyricsCache.get(currentLyricsTrackId)?.wrongProvider ?? null)
+        : null,
+    );
+  }, [currentLyricsTrackId, menuOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -190,11 +220,58 @@ function ProviderSwitcher({ showSync }: { showSync: boolean }) {
   const count = availableProviders.length;
   const hasMultiple = count > 1;
 
+  // Wave 4: an explicit pick switches now AND persists per track, so
+  // the next play of this track opens on the chosen source
+  const pickProvider = (provider: string) => {
+    selectProvider(provider);
+    if (currentLyricsTrackId) {
+      void rememberUserProvider(currentLyricsTrackId, provider);
+    }
+  };
+
+  const syncLabel = (option: LyricsProviderOption): string => {
+    const level = option.syncLevel ?? option.candidate?.syncLevel;
+    if (level === "word_level" || level === "syllable_level") {
+      return t("player.lyrics_source_word") || "Word-synced";
+    }
+    if (level === "line_level") {
+      return t("player.lyrics_source_line") || "Line-synced";
+    }
+    return t("player.lyrics_source_plain") || "Plain";
+  };
+
+  const activeMarked =
+    wrongProvider?.provider === currentProvider.provider.toLowerCase().trim();
+  const switchTarget = availableProviders.find(
+    (p) => p.provider !== currentProvider.provider,
+  );
+
+  const handleMarkWrong = () => {
+    if (!currentLyricsTrackId) return;
+    void markWrongProvider(currentLyricsTrackId, currentProvider.provider);
+    setWrongProvider({
+      provider: currentProvider.provider.toLowerCase().trim(),
+      markedAt: Date.now(),
+    });
+  };
+
+  const handleUnmark = () => {
+    if (!currentLyricsTrackId) return;
+    void clearWrongProvider(currentLyricsTrackId);
+    setWrongProvider(null);
+  };
+
+  const handleSwitchToTarget = () => {
+    if (!switchTarget) return;
+    pickProvider(switchTarget.provider);
+    setMenuOpen(false);
+  };
+
   const step = (e: React.MouseEvent<HTMLButtonElement>, delta: number) => {
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.blur();
-    selectProvider(
+    pickProvider(
       availableProviders[(currentIndex + delta + count) % count].provider,
     );
   };
@@ -285,7 +362,7 @@ function ProviderSwitcher({ showSync }: { showSync: boolean }) {
                   role="option"
                   aria-selected={isActive}
                   onClick={() => {
-                    selectProvider(option.provider);
+                    pickProvider(option.provider);
                     setMenuOpen(false);
                   }}
                   className={cn(
@@ -296,16 +373,65 @@ function ProviderSwitcher({ showSync }: { showSync: boolean }) {
                   )}
                 >
                   <span className="truncate">{option.provider}</span>
-                  {isActive ? (
-                    <CheckFill size={14} className="shrink-0 text-white" />
-                  ) : (
-                    <span className="shrink-0 font-mono text-[10px] text-white/40">
-                      {idx + 1}
+                  <span className="flex shrink-0 items-center gap-[6px]">
+                    <span className="text-[10px] font-[400] text-white/40">
+                      {syncLabel(option)}
                     </span>
-                  )}
+                    {isActive ? (
+                      <CheckFill size={14} className="shrink-0 text-white" />
+                    ) : (
+                      <span className="shrink-0 font-mono text-[10px] text-white/40">
+                        {idx + 1}
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
+
+            {/* Wave 4 footer: the wrong-source remedy for the active
+                source. Everything here is device-local — the mark is
+                recorded on this device only, and nothing is sent
+                anywhere. */}
+            <div className="mx-[4px] my-[2px] h-[1px] bg-white/10" />
+            {activeMarked ? (
+              <>
+                <div className="px-[8px] py-[4px] text-[11px] font-[500] text-white/50">
+                  {t("player.lyrics_marked_wrong") || "Marked as wrong"}
+                </div>
+                {switchTarget ? (
+                  <button
+                    type="button"
+                    onClick={handleSwitchToTarget}
+                    className="flex w-full cursor-pointer items-center rounded-control border-none bg-transparent px-[8px] py-[6px] text-left text-caption font-[400] text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    {t("player.lyrics_switch_to", {
+                      provider: switchTarget.provider,
+                    }) || `Switch to ${switchTarget.provider}`}
+                  </button>
+                ) : (
+                  <div className="px-[8px] py-[4px] text-[11px] font-[400] text-white/50">
+                    {t("player.lyrics_no_alternative") ||
+                      "No other source was found for this track"}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handleUnmark}
+                  className="flex w-full cursor-pointer items-center rounded-control border-none bg-transparent px-[8px] py-[6px] text-left text-caption font-[400] text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  {t("player.lyrics_unmark") || "Unmark"}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={handleMarkWrong}
+                className="flex w-full cursor-pointer items-center rounded-control border-none bg-transparent px-[8px] py-[6px] text-left text-caption font-[400] text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                {t("player.lyrics_wrong") || "These lyrics are wrong"}
+              </button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
