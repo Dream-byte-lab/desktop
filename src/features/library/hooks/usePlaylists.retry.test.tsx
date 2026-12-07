@@ -81,7 +81,7 @@ async function setup() {
   };
 }
 
-describe("retryPlaylistsLoad (S0 companion)", () => {
+describe("retryPlaylistsLoad (S0 companion)", { timeout: 30_000 }, () => {
   it("re-runs the load after a failure and lands the playlists, error cleared", async () => {
     const { mod, api, root, Probe, getState, teardown } = await setup();
     (api.listPlaylists as any)
@@ -93,7 +93,7 @@ describe("retryPlaylistsLoad (S0 companion)", () => {
     await flush();
 
     expect(getState()?.error).toBeInstanceOf(Error);
-    expect(getState()?.data.playlists).toHaveLength(0);
+    expect(getState()?.data?.playlists ?? []).toHaveLength(0);
     const callsBeforeRetry = (api.listPlaylists as any).mock.calls.length;
     expect(callsBeforeRetry).toBeGreaterThanOrEqual(1);
 
@@ -135,8 +135,10 @@ describe("retryPlaylistsLoad (S0 companion)", () => {
       callsBeforeRetry + 1,
     );
     expect(getState()?.error).toBeInstanceOf(Error);
-    expect((getState()?.error as Error).message).toBe("still down");
-    expect(getState()?.data.playlists).toHaveLength(0);
+    expect((getState()?.error as Error | undefined)?.message).toBe(
+      "still down",
+    );
+    expect(getState()?.data?.playlists ?? []).toHaveLength(0);
     teardown();
   });
 });

@@ -67,6 +67,18 @@ export function onLocalImportJobChange(listener: JobListener): () => void {
   return () => listeners.delete(listener);
 }
 
+export const NO_MATCHES_ERROR_CODE = "NO_MATCHES";
+const NO_MATCHES_MESSAGE = "Couldn't find these tracks on YouTube Music";
+
+export function failImportWithNoMatches(jobId: string): Error {
+  updateLocalImportJob(jobId, {
+    status: "failed",
+    error: { code: NO_MATCHES_ERROR_CODE, message: NO_MATCHES_MESSAGE },
+    finishedAt: new Date().toISOString(),
+  });
+  return new Error(NO_MATCHES_MESSAGE);
+}
+
 export async function finalizeLocalImport(
   jobId: string,
   tracks: Track[],
@@ -78,6 +90,14 @@ export async function finalizeLocalImport(
   const record = records.get(jobId);
   if (!record) throw new Error("Import was not found.");
   if (record.job.status === "completed") return { finalized: true };
+  // An import whose songs all failed still completes when there are
+  // failures to record in the failed-songs playlist; the no-matches
+  // failure is only for an import with nothing at all to show.
+  const hasRecordableFailures =
+    matchingFailures.length > 0 ||
+    record.reviewItems.some((item) => item.proposedTrack);
+  if (!tracks.some((track) => Boolean(track?.id)) && !hasRecordableFailures)
+    throw failImportWithNoMatches(jobId);
   const total = record.job.result?.total ?? tracks.length;
   const importTitle = title || record.job.title || "Imported playlist";
   updateLocalImportJob(jobId, { status: "finalizing" });

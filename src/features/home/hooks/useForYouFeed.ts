@@ -341,7 +341,7 @@ export function useForYouCandidates(): ForYouCandidatesData {
     usePlaylistsList();
 
   const heard = historyData ?? EMPTY_HEARD;
-  const likedTracks = likedData?.tracks ?? [];
+  const likedTracks = likedData?.tracks ?? EMPTY_TRACKS;
 
   const universe = useMemo(
     () => mergeUniverse(heard, likedTracks),
@@ -551,6 +551,8 @@ export function useDailyMixSnapshot(
 // ---------------------------------------------------------------------
 // The hook
 // ---------------------------------------------------------------------
+
+const EMPTY_TRACKS: never[] = [];
 
 export function useForYouFeed(): ForYouFeedData {
   const {

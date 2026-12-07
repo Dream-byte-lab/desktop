@@ -1,6 +1,5 @@
 import {
   app,
-  BaseWindow,
   BrowserWindow,
   globalShortcut,
   shell,
@@ -8,7 +7,9 @@ import {
   session,
   nativeImage,
   powerSaveBlocker,
+  net as electronNet,
 } from "electron";
+import { fetchCoverData } from "./cover-fetch.js";
 import type { Display, Rectangle } from "electron";
 import { autoUpdater } from "electron-updater";
 import { RELEASE_UPDATE_CHECK_INTERVAL_MS } from "./updater-schedule.js";
@@ -28,7 +29,6 @@ import { fileURLToPath } from "node:url";
 import {
   signCoverUrl,
   signRequest,
-  signMonitorRequest,
   signRawPayload,
   setDevSigningSecret,
   syncServerTime,
@@ -60,6 +60,20 @@ import { createBundleErrorStamp } from "./bundle-stamp.js";
 import { createSleepBlocker } from "./sleep-blocker.js";
 import { createKeepPlayingController } from "./keep-playing.js";
 import { keepsOwnCors, needsOpenCors, withOpenCors } from "./cors.js";
+import { UPDATES_DISABLED, useChannelData } from "./channel.js";
+import {
+  applyStorageLocation,
+  setupStorageLocation,
+} from "./storage-location.js";
+import {
+  EDGE_REQUEST_URLS,
+  isEdgeUrl,
+  rememberOrigin,
+  setEdgeKey,
+  takeOrigin,
+  watchClearance,
+  withEdgeHeaders,
+} from "./edge-headers.js";
 import { createShutdown } from "./shutdown.js";
 import {
   clampResizeToArea,
@@ -74,11 +88,6 @@ import {
   restorableBounds,
   type WindowSnapshot,
 } from "./window-state.js";
-import {
-  isWindows11,
-  loadSnapPreviewAddon,
-  NativeSnapPreview,
-} from "./snap-native.js";
 import { DiscordRpcManager } from "./discord.js";
 import { PoTokenService } from "./youtube/potoken.js";
 import { confineToApp, handleTrusted, onTrusted } from "./ipc-guard.js";
@@ -104,6 +113,16 @@ process.on("unhandledRejection", (reason) => {
   console.error("\x1b[41;37m main error \x1b[0m unhandled rejection:", reason);
 });
 
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** a node error's code (ENOTFOUND, ECONNRESET…) when it has one, else its message */
+function errorCode(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return typeof code === "string" && code ? code : errorText(err);
+}
+
 // LINERAVE: hardware acceleration is ON (Chromium defaults). The
 // diagnostic build ran with app.disableHardwareAcceleration() here,
 // which forced every repaint — including the app's backdrop-blur
@@ -115,14 +134,32 @@ process.on("unhandledRejection", (reason) => {
 // presents" suspects on ARM/Qualcomm stacks, and the proven launch
 // root cause was the packaged frontend's asset base (fixed in the
 // vite config), not GPU selection.
+// grayscale antialiasing instead of coloured subpixel (ClearType-style) text,
+// the soft macOS look; macOS itself has dropped subpixel text already
+if (process.platform !== "darwin") {
+  app.commandLine.appendSwitch("disable-lcd-text");
+}
 // forces resilient http/1.1 to prevent chromium err_http2_ping_failed on dropped network frames
 app.commandLine.appendSwitch("disable-http2");
+// one enable-features switch: appending it twice keeps only the last value
+const enabledFeatures: string[] = [];
+// liner never opens a camera, but enumerating audio outputs (output device
+// picker) makes chromium start a separate video capture utility process that
+// then idles at ~60 MB for the whole session. hosted in the browser process it
+// costs a few MB instead. windows only: that is where it was measured, and
+// chromium ran it in-process there for years
+if (process.platform === "win32") {
+  enabledFeatures.push("RunVideoCaptureServiceInBrowserProcess");
+}
 const linuxPasswordStore = resolveLinuxPasswordStoreSync();
 if (linuxPasswordStore) {
   app.commandLine.appendSwitch("password-store", linuxPasswordStore);
 }
 if (detectCompositor() !== "none") {
-  app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
+  enabledFeatures.push("GlobalShortcutsPortal");
+}
+if (enabledFeatures.length > 0) {
+  app.commandLine.appendSwitch("enable-features", enabledFeatures.join(","));
 }
 registerLocalTrackScheme();
 
@@ -156,6 +193,12 @@ function getWindowStateStore() {
 
 function mainWindowSnapshot(): WindowSnapshot | null {
   if (!mainWindow || mainWindow.isDestroyed()) return null;
+  if (windowFullscreen) {
+    return {
+      bounds: windowFullscreen.normal,
+      maximized: windowFullscreen.maximized,
+    };
+  }
   return {
     bounds: mainWindow.getNormalBounds(),
     maximized: mainWindow.isMaximized(),
@@ -173,39 +216,96 @@ const execFile = ((...args: Parameters<typeof nodeExecFile>) => {
   return child;
 }) as typeof nodeExecFile;
 
-// single owner of "the app is going away": releases the overlay, shortcuts,
-// translucent "drop to maximize" preview shown while dragging to the top edge
-let snapPreview: BaseWindow | null = null;
-// compositor-driven preview (native add-on); preferred over snapPreview when built
-let nativeSnap: NativeSnapPreview | null = null;
+let fullscreenReturn: { bounds: Rectangle; maximized: boolean } | null = null;
+let windowFullscreen: {
+  normal: Rectangle;
+  maximized: boolean;
+  onTop: boolean;
+} | null = null;
+let notifyWindowState: () => void = () => {};
+
+function isWindowFullscreen() {
+  if (windowFullscreen) return true;
+  return Boolean(
+    mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen(),
+  );
+}
+
+function enterWindowFullscreen() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  windowFullscreen = {
+    normal: mainWindow.getNormalBounds(),
+    maximized: mainWindow.isMaximized(),
+    onTop: mainWindow.isAlwaysOnTop(),
+  };
+  const display = screen.getDisplayMatching(mainWindow.getBounds());
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  mainWindow.setResizable(true);
+  mainWindow.setBounds(display.bounds);
+  mainWindow.setAlwaysOnTop(true, "screen-saver");
+  syncResizable();
+  notifyWindowState();
+}
+
+function leaveWindowFullscreen(bounds?: Rectangle) {
+  const saved = windowFullscreen;
+  windowFullscreen = null;
+  if (!saved || !mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setAlwaysOnTop(saved.onTop);
+  mainWindow.setResizable(true);
+  mainWindow.setBounds(bounds ?? saved.normal);
+  if (!bounds && saved.maximized) maximizeWindow();
+  syncResizable();
+  notifyWindowState();
+}
+
+function toggleWindowFullscreen() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (process.platform === "win32") {
+    if (windowFullscreen) leaveWindowFullscreen();
+    else enterWindowFullscreen();
+    return;
+  }
+  if (mainWindow.isFullScreen()) {
+    mainWindow.setFullScreen(false);
+    return;
+  }
+  fullscreenReturn = {
+    bounds: mainWindow.getBounds(),
+    maximized: mainWindow.isMaximized(),
+  };
+  mainWindow.setFullScreen(true);
+}
+
+function restoreAfterFullscreen() {
+  const back = fullscreenReturn;
+  fullscreenReturn = null;
+  if (!back || process.platform === "darwin") return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (back.maximized) {
+    if (!mainWindow.isMaximized()) maximizeWindow();
+    return;
+  }
+  mainWindow.setBounds(back.bounds);
+}
 
 function syncResizable() {
   if (process.platform !== "win32" || !mainWindow || mainWindow.isDestroyed())
     return;
-  const locked = mainWindow.isMaximized() || mainWindow.isFullScreen();
+  const locked = mainWindow.isMaximized() || isWindowFullscreen();
   if (mainWindow.isResizable() === locked) mainWindow.setResizable(!locked);
 }
 
-// maximize / restore: on windows 11 with the native add-on, a vsync-paced morph of a
-// live thumbnail (see NativeSnapPreview.morph); otherwise instant
 function maximizeWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const resize = () => {
-    mainWindow?.maximize();
-    syncResizable();
-  };
-  if (nativeSnap) nativeSnap.morph(resize);
-  else resize();
+  mainWindow.maximize();
+  syncResizable();
 }
 
 function unmaximizeWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const resize = () => {
-    mainWindow?.unmaximize();
-    syncResizable();
-  };
-  if (nativeSnap) nativeSnap.morph(resize);
-  else resize();
+  mainWindow.unmaximize();
+  syncResizable();
 }
 
 // single owner of "the app is going away": releases the overlay, shortcuts,
@@ -218,12 +318,6 @@ const shutdown = createShutdown({
       // drop the discord ipc socket so presence clears and nothing keeps the process alive
       discordRpcManager?.destroy();
       discordRpcManager = null;
-    },
-    () => {
-      if (snapPreview && !snapPreview.isDestroyed()) snapPreview.destroy();
-      snapPreview = null;
-      nativeSnap?.destroy();
-      nativeSnap = null;
     },
     () => {
       poTokenService?.destroy();
@@ -260,19 +354,21 @@ let pendingDeeplink: DeeplinkTarget | null = findDeeplinkArg(process.argv)
 
 function deliverDeeplink(target: DeeplinkTarget | null) {
   if (!target) return;
-  if (mainWindow && !mainWindow.webContents.isLoading()) {
+  if (mainWindow && deeplinkRendererReady) {
     mainWindow.webContents.send("deeplink:open", target);
   } else {
     pendingDeeplink = target;
   }
 }
 
-function flushPendingDeeplink() {
-  if (pendingDeeplink && mainWindow) {
-    mainWindow.webContents.send("deeplink:open", pendingDeeplink);
-    pendingDeeplink = null;
-  }
-}
+let deeplinkRendererReady = false;
+
+handleTrusted("deeplink:take", () => {
+  deeplinkRendererReady = true;
+  const target = pendingDeeplink;
+  pendingDeeplink = null;
+  return target;
+});
 
 const DEFAULT_WINDOW_WIDTH = 1200;
 const DEFAULT_WINDOW_HEIGHT = 780;
@@ -313,8 +409,10 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
       nodeIntegration: false,
       contextIsolation: true,
-      sandbox: false,
-      devTools: true,
+      // the preload only needs electron's sandbox-safe modules (contextBridge, ipcRenderer,
+      // webUtils) and process.env/platform; the hidden youtube worker runs it sandboxed too
+      sandbox: true,
+      devTools: !app.isPackaged,
       backgroundThrottling: false, // keeps audio timer and playback ticks running when app is in background or another workspace
       webSecurity: true,
     },
@@ -330,10 +428,12 @@ function createWindow() {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     mainWindow.webContents.send("window:state-changed", {
       isMaximized: mainWindow.isMaximized(),
-      isFullScreen: mainWindow.isFullScreen(),
+      isFullScreen: isWindowFullscreen(),
       isVisible: mainWindow.isVisible() && !mainWindow.isMinimized(),
     });
   };
+
+  notifyWindowState = broadcastWindowState;
 
   // no edge resizing while maximized / fullscreen: the top edge would otherwise show the
   // resize cursor and grabbing it to drag the window down resizes it instead
@@ -345,6 +445,15 @@ function createWindow() {
   mainWindow.on("unmaximize", onMaximizeStateChanged);
   mainWindow.on("enter-full-screen", onMaximizeStateChanged);
   mainWindow.on("leave-full-screen", onMaximizeStateChanged);
+  mainWindow.on("leave-full-screen", restoreAfterFullscreen);
+  if (process.platform === "darwin") {
+    mainWindow.on("enter-full-screen", () =>
+      mainWindow?.setWindowButtonVisibility(true),
+    );
+    mainWindow.on("leave-full-screen", () =>
+      mainWindow?.setWindowButtonVisibility(false),
+    );
+  }
   // transparent windows "maximize" by filling the work area, so catch it on resize too
   mainWindow.on("resize", syncResizable);
 
@@ -366,7 +475,7 @@ function createWindow() {
       !mainWindow ||
       mainWindow.isDestroyed() ||
       mainWindow.isMaximized() ||
-      mainWindow.isFullScreen()
+      isWindowFullscreen()
     ) {
       return;
     }
@@ -578,17 +687,11 @@ function createWindow() {
     mainWindow?.focus();
   });
 
-  // renderer ready, deliver any cold-start deeplink waiting in the queue
-  mainWindow.webContents.on("did-finish-load", () => {
-    flushPendingDeeplink();
+  mainWindow.webContents.on("did-start-loading", () => {
+    deeplinkRendererReady = false;
   });
 
   mainWindow.on("closed", () => {
-    // a hidden drag-snap preview would otherwise keep window-all-closed from firing
-    if (snapPreview && !snapPreview.isDestroyed()) snapPreview.destroy();
-    snapPreview = null;
-    nativeSnap?.destroy();
-    nativeSnap = null;
     poTokenService?.destroy();
     mainWindow = null;
     if (process.platform === "darwin") {
@@ -605,6 +708,9 @@ function createWindow() {
   mainWindow.on("show", () => thumbar?.refresh());
   mainWindow.on("restore", () => thumbar?.refresh());
 }
+
+useChannelData(app);
+applyStorageLocation();
 
 // Single instance lock
 const gotTheLock = app.requestSingleInstanceLock();
@@ -660,6 +766,7 @@ if (!gotTheLock) {
     } else {
       app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
     }
+    setupStorageLocation();
     const savedTracks = createSavedTrackLibrary();
     setupLocalTracks(savedTracks);
     setupSavedTracks(savedTracks);
@@ -710,34 +817,10 @@ if (!gotTheLock) {
       path.join(__dirname, "preload.cjs"),
       RENDERER_DIST,
     );
-    overlayManager.setIndexPathResolver(
-      () =>
-        lineraveBundles?.getActiveIndexPath() ??
-        path.join(RENDERER_DIST, "index.html"),
-    );
+    // NOTE: upstream's overlay manager no longer accepts an index-path
+    // resolver; overlay windows load the embedded frontend even when
+    // the signed bundle channel has a staged bundle active.
     overlayManager.setMainWindow(mainWindow);
-    // F in the overlay: the window grows back out of the pill (windows 11 + add-on)
-    overlayManager.setFocusMainHandler((restore) => {
-      const overlay = overlayManager;
-      if (nativeSnap && overlay) {
-        overlay.holdForTransition(); // it is closed (hidden) once the transform lands
-        void nativeSnap.fromOverlay(overlay.getWindow(), restore, () =>
-          overlay.closeOverlay(),
-        );
-      } else restore();
-    });
-    overlayManager.setRestoreInterceptor(() => {
-      const overlay = overlayManager;
-      if (!nativeSnap || !overlay || !nativeSnap.takeRestoredCloaked())
-        return false;
-      void nativeSnap.fromOverlay(
-        overlay.getWindow(),
-        () => {},
-        () => overlay.closeOverlay(),
-        true,
-      );
-      return true;
-    });
     overlayManager.registerShortcut();
     overlayManager.registerMediaShortcuts();
 
@@ -747,6 +830,11 @@ if (!gotTheLock) {
       if (event.sender !== mainWindow?.webContents) return;
       overlayManager?.noteMainPresence();
       poTokenService?.warm();
+    });
+    // pointer reached the window controls: build the overlay before a minimize
+    onTrusted("overlay:warm", (event) => {
+      if (event.sender !== mainWindow?.webContents) return;
+      overlayManager?.warmForMinimize();
     });
 
     const isHyprland = Boolean(
@@ -759,19 +847,6 @@ if (!gotTheLock) {
     handleTrusted("window:minimize", () => {
       // cannot minimize a native fullscreen window or under hyprland tiling wm
       if (!mainWindow || mainWindow.isFullScreen() || isHyprland) return;
-      // windows 11 + add-on: the window flies into the overlay pill it is about to become
-      if (
-        nativeSnap &&
-        overlayManager?.willShowOnMinimize() &&
-        overlayManager.isReadyForTransition()
-      ) {
-        const overlay = overlayManager;
-        void nativeSnap.toOverlay(
-          (beforeShow) => overlay.openForTransition(beforeShow),
-          () => mainWindow?.minimize(),
-        );
-        return;
-      }
       mainWindow.minimize();
     });
 
@@ -781,8 +856,8 @@ if (!gotTheLock) {
       if (process.platform === "darwin") {
         mainWindow.setFullScreen(!mainWindow.isFullScreen());
       } else {
-        if (mainWindow.isFullScreen()) {
-          mainWindow.setFullScreen(false);
+        if (isWindowFullscreen()) {
+          toggleWindowFullscreen();
         } else if (mainWindow.isMaximized()) {
           unmaximizeWindow();
         } else {
@@ -792,8 +867,7 @@ if (!gotTheLock) {
     });
 
     handleTrusted("window:toggle-fullscreen", () => {
-      if (!mainWindow) return;
-      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+      toggleWindowFullscreen();
     });
 
     handleTrusted("window:close", () => {
@@ -805,7 +879,7 @@ if (!gotTheLock) {
     });
 
     handleTrusted("window:is-fullscreen", () => {
-      return mainWindow?.isFullScreen() ?? false;
+      return isWindowFullscreen();
     });
 
     handleTrusted("window:get-remember-bounds", () =>
@@ -936,7 +1010,15 @@ if (!gotTheLock) {
           const icon = nativeImage.createFromDataURL(dataUrl);
           if (!icon.isEmpty()) {
             mainWindow.setIcon(icon);
-            if (process.platform === "darwin" && app.dock) {
+            // macos: only override the dock for a non-stock icon. a runtime
+            // bitmap replaces the bundle icon, so the system can no longer
+            // apply its dark/tinted/clear icon styles (macOS 26+) and the dock
+            // tile falls back to the plain full-colour image.
+            if (
+              process.platform === "darwin" &&
+              app.dock &&
+              !options?.isDefault
+            ) {
               app.dock.setIcon(icon);
             }
             // linux: apply to the icon dash/taskbar actually shows. only in the
@@ -980,15 +1062,22 @@ if (!gotTheLock) {
       },
     );
 
+    watchClearance(session.defaultSession);
     session.defaultSession.webRequest.onBeforeSendHeaders(
       {
         urls: [
           ...YOUTUBE_REQUEST_URLS,
           "*://api.music.apple.com/*",
           "*://amp-api.music.apple.com/*",
+          ...EDGE_REQUEST_URLS,
         ],
       },
       (details, callback) => {
+        if (isEdgeUrl(details.url)) {
+          rememberOrigin(details.id, details.requestHeaders);
+          callback({ requestHeaders: withEdgeHeaders(details.requestHeaders) });
+          return;
+        }
         const requestHeaders: Record<string, string> = {};
         let userAgentOverride: string | undefined;
         for (const [name, value] of Object.entries(details.requestHeaders)) {
@@ -1031,6 +1120,12 @@ if (!gotTheLock) {
             details.responseHeaders,
             details.method,
             keepsOwnCors(details.url, !app.isPackaged),
+            isEdgeUrl(details.url)
+              ? takeOrigin(
+                  details.id,
+                  details.referrer || details.webContents?.getURL(),
+                )
+              : undefined,
           )
         : {};
       callback(cors);
@@ -1069,7 +1164,7 @@ if (!gotTheLock) {
 
     // locates provider path where cache is collected
     const getCacheDirectory = () => {
-      const userData = app.getPath("userData");
+      const userData = app.getPath("sessionData");
       const subCache = path.join(userData, "Cache");
       if (fs.existsSync(subCache)) return subCache;
       return userData;
@@ -1137,7 +1232,7 @@ if (!gotTheLock) {
 
     handleTrusted("storage:get-cache-stats", async () => {
       try {
-        const userData = app.getPath("userData");
+        const userData = app.getPath("sessionData");
         const cachePath = getCacheDirectory();
 
         const [
@@ -1183,7 +1278,7 @@ if (!gotTheLock) {
           indexedDbSize: 0,
           localStorageSize: 0,
           blobStorageSize: 0,
-          cachePath: app.getPath("userData"),
+          cachePath: app.getPath("sessionData"),
         };
       }
     });
@@ -1207,7 +1302,7 @@ if (!gotTheLock) {
         await session.defaultSession.clearStorageData({
           storages: ["serviceworkers", "cachestorage"],
         });
-        const userData = app.getPath("userData");
+        const userData = app.getPath("sessionData");
         await clearDirectoryContentsSafe(path.join(userData, "Service Worker"));
         return true;
       } catch (err) {
@@ -1223,7 +1318,7 @@ if (!gotTheLock) {
       "storage:clear-audio-cache",
       async (_event, clearEntireDb?: boolean) => {
         try {
-          const userData = app.getPath("userData");
+          const userData = app.getPath("sessionData");
           if (clearEntireDb) {
             await session.defaultSession
               .clearStorageData({
@@ -1250,7 +1345,7 @@ if (!gotTheLock) {
       try {
         await session.defaultSession.clearCache();
         await session.defaultSession.clearCodeCaches({});
-        const userData = app.getPath("userData");
+        const userData = app.getPath("sessionData");
         await clearDirectoryContentsSafe(path.join(userData, "Cache"));
         await clearDirectoryContentsSafe(path.join(userData, "Code Cache"));
         return true;
@@ -1284,188 +1379,24 @@ if (!gotTheLock) {
     };
 
     // drag-to-top snap (windows only). the custom drag bypasses aero snap, so we
-    // mirror it: touching the top edge shows windows' own acrylic blur over the work
-    // area (over every other app, under ours); pulling away hides it; dropping
-    // maximizes instantly.
-    //
-    // why there is no js animation: a backdrop window resized from js can't be smooth
-    // (dwm recomputes the acrylic per resize and main-process timers aren't vsync), so
-    // the preview is placed at its final size once and shown / hidden; windows itself
-    // draws the transition. nothing runs per frame, so nothing can stutter.
-    // the drag never pays for it either: no screen capture, the preview is a bare
-    // native window created (and primed) in the background after startup, and per
-    // drag move only a couple of cheap checks run.
+    // mirror it: touching the top edge arms it, dropping there maximizes instantly.
     // a windows 11 exclusive (elsewhere dragging to the top just moves the window)
-    const snapEnabled = isWindows11();
-    // acrylic needs windows 11 22h2 (build 22621)+; older builds get a flat tint
-    const acrylicSupported =
-      snapEnabled && Number(os.release().split(".")[2] ?? 0) >= 22621;
+    const winBuild =
+      process.platform === "win32"
+        ? Number(os.release().split(".")[2] ?? 0)
+        : 0;
+    const snapEnabled = winBuild >= 22000;
     const SNAP_RELEASE_PX = 24; // armed snap holds until the cursor is this far below the edge
-    const SNAP_INSET = 8; // gap between the preview and the work area edges
-
-    let snapReady = false;
     let snapArmed = false;
     let snapDisplay: Display | null = null;
-    let previewVisible = false;
-    let mainRaised = false;
-    let mainWasOnTop = false;
-    let previewHideTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const previewRectFor = (display: Display): Rectangle => {
-      const area = display.workArea;
-      return {
-        x: area.x + SNAP_INSET,
-        y: area.y + SNAP_INSET,
-        width: area.width - SNAP_INSET * 2,
-        height: area.height - SNAP_INSET * 2,
-      };
-    };
-
-    const createSnapPreview = () => {
-      if (snapPreview && !snapPreview.isDestroyed()) return;
-      // a bare native window (no web contents); the tint is its background colour
-      // (#AARRGGBB) over the acrylic. it is NOT always-on-top: shown, it lands at the
-      // top of the normal band (above every other app) while ours is raised above it,
-      // so it can never cover us, not even for a frame
-      const preview = new BaseWindow({
-        show: false,
-        frame: false,
-        resizable: false,
-        movable: false,
-        minimizable: false,
-        maximizable: false,
-        focusable: false,
-        skipTaskbar: true,
-        hasShadow: false,
-        ...(acrylicSupported
-          ? {
-              backgroundMaterial: "acrylic" as const,
-              backgroundColor: "#29808080",
-            }
-          : { transparent: true, backgroundColor: "#9a767676" }),
-      });
-      snapPreview = preview;
-      preview.setIgnoreMouseEvents(true);
-      preview.on("closed", () => {
-        snapReady = false;
-        previewVisible = false;
-      });
-      // prime: show it once off-screen at full size so dwm sets up the backdrop now,
-      // not on the first real snap
-      const primary = screen.getPrimaryDisplay();
-      const rect = previewRectFor(primary);
-      preview.setBounds({
-        x: -32000,
-        y: -32000,
-        width: rect.width,
-        height: rect.height,
-      });
-      preview.showInactive();
-      setTimeout(() => {
-        if (preview.isDestroyed()) return;
-        preview.hide();
-        snapReady = true;
-      }, 300);
-    };
-
-    // one-time cost (creating + priming the window), paid in the background, never in a drag
-    if (snapEnabled) {
-      const warmUp = () => {
-        if (dragStartCursor) {
-          setTimeout(warmUp, 1000);
-          return;
-        }
-        // preferred: the compositor-driven native preview (smooth, no per-frame work)
-        const addon = loadSnapPreviewAddon(
-          process.env.APP_ROOT ?? path.join(__dirname, ".."),
-        );
-        if (addon) {
-          nativeSnap = NativeSnapPreview.create(addon, () => mainWindow, {
-            insetDip: SNAP_INSET,
-            tuckInsetDip: 20,
-            radiusDip: 8,
-            growMs: 220,
-            collapseMs: 240,
-            tint: 0x29808080,
-            tintNoBlur: 0x9a767676,
-          });
-          if (nativeSnap) {
-            nativeSnap.prime(screen.getPrimaryDisplay());
-            overlayManager?.enablePrewarm(); // the first hand-off to the overlay starts at once
-            return;
-          }
-        }
-        if (!addon)
-          console.warn(
-            "[snap-preview] native add-on not available (using the plain preview)",
-          );
-        // fallback: a plain acrylic window, shown / hidden without animation
-        try {
-          createSnapPreview();
-        } catch {
-          // no preview: drop-to-maximize still works
-        }
-      };
-      app.whenReady().then(() => setTimeout(warmUp, 2500));
-    }
-
-    const raiseMain = () => {
-      if (!mainWindow || mainWindow.isDestroyed() || mainRaised) return;
-      mainRaised = true;
-      mainWasOnTop = mainWindow.isAlwaysOnTop();
-      mainWindow.setAlwaysOnTop(true, "pop-up-menu");
-    };
-
-    const lowerMain = () => {
-      if (!mainRaised) return;
-      mainRaised = false;
-      if (mainWindow && !mainWindow.isDestroyed())
-        mainWindow.setAlwaysOnTop(mainWasOnTop);
-    };
-
-    const hidePreview = () => {
-      if (previewHideTimer) {
-        clearTimeout(previewHideTimer);
-        previewHideTimer = null;
-      }
-      if (previewVisible && snapPreview && !snapPreview.isDestroyed())
-        snapPreview.hide();
-      previewVisible = false;
-      lowerMain();
-    };
-
     const armSnap = (display: Display) => {
       snapArmed = true;
       snapDisplay = display;
-      if (nativeSnap) {
-        nativeSnap.arm(display);
-        return;
-      }
-      const preview = snapPreview;
-      // not ready yet: still armed for drop-to-maximize, just no preview this time
-      if (!snapReady || !preview || preview.isDestroyed()) return;
-      if (previewHideTimer) {
-        clearTimeout(previewHideTimer);
-        previewHideTimer = null;
-      }
-      raiseMain(); // first, so the preview can only ever appear below us
-      preview.setBounds(previewRectFor(display));
-      if (!previewVisible) {
-        preview.showInactive();
-        // top of the normal band: above every other app, still below our raised window
-        preview.moveTop();
-        previewVisible = true;
-      }
     };
 
     const disarmSnap = () => {
       snapArmed = false;
       snapDisplay = null;
-      if (nativeSnap) {
-        nativeSnap.collapse();
-        return;
-      }
-      hidePreview();
     };
 
     const settleSnap = () => {
@@ -1476,8 +1407,7 @@ if (!gotTheLock) {
         mainWindow.isDestroyed() ||
         mainWindow.isMaximized()
       ) {
-        if (snapArmed || previewVisible) disarmSnap();
-        else nativeSnap?.follow();
+        if (snapArmed) disarmSnap();
         return;
       }
       snapArmed = false;
@@ -1499,19 +1429,8 @@ if (!gotTheLock) {
       };
       if (parked.x !== from.x || parked.y !== from.y)
         mainWindow.setBounds(parked);
-      // the window morphs into the screen over the blur (native add-on), or fills it at
-      // once with the plain fallback preview
-      if (nativeSnap) {
-        nativeSnap.morph(() => {
-          mainWindow?.maximize();
-          syncResizable();
-        });
-        return;
-      }
       mainWindow.maximize();
       syncResizable();
-      if (previewVisible) previewHideTimer = setTimeout(hidePreview, 120);
-      else lowerMain();
     };
 
     const trackSnap = (cursor: { x: number; y: number }) => {
@@ -1526,8 +1445,6 @@ if (!gotTheLock) {
         if (!snapArmed || snapDisplay?.id !== display.id) armSnap(display);
       } else if (snapArmed) {
         disarmSnap();
-      } else {
-        nativeSnap?.follow(); // collapsing: keep the box on the window
       }
     };
 
@@ -1545,25 +1462,55 @@ if (!gotTheLock) {
           : null;
       const targetUnderCursor = (size: { width: number; height: number }) =>
         restoreUnderCursor(maximized, size, screen.getCursorScreenPoint());
-      const resize = () => {
-        if (!mainWindow) return;
-        mainWindow.unmaximize();
-        mainWindow.setBounds(
-          targetUnderCursor(restoredSize ?? mainWindow.getBounds()),
-        );
+      mainWindow.unmaximize();
+      mainWindow.setBounds(
+        targetUnderCursor(restoredSize ?? mainWindow.getBounds()),
+      );
+      syncResizable();
+      // the drag continues from where the window landed
+      if (dragging) beginDrag();
+    };
+
+    const exitFullscreenForDrag = () => {
+      if (!mainWindow) return;
+      const full = mainWindow.getBounds();
+      const size = fullscreenReturn?.bounds ?? full;
+      const target = restoreUnderCursor(
+        full,
+        { width: size.width, height: size.height },
+        screen.getCursorScreenPoint(),
+      );
+      fullscreenReturn = null;
+      mainWindow.once("leave-full-screen", () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        if (mainWindow.isMaximized()) mainWindow.unmaximize();
+        mainWindow.setBounds(target);
         syncResizable();
-        // the drag continues from where the window landed
         if (dragging) beginDrag();
-      };
-      // windows 11 + add-on: the window shrinks down into place under the cursor and
-      // keeps following it (see followMorph in drag-move)
-      if (nativeSnap) nativeSnap.morphDragOut(resize);
-      else resize();
+      });
+      mainWindow.setFullScreen(false);
     };
 
     onTrusted("window:drag-start", () => {
-      if (!mainWindow || mainWindow.isFullScreen()) return;
+      if (!mainWindow) return;
       dragging = true;
+      if (windowFullscreen) {
+        const full = mainWindow.getBounds();
+        const size = windowFullscreen.normal;
+        leaveWindowFullscreen(
+          restoreUnderCursor(
+            full,
+            { width: size.width, height: size.height },
+            screen.getCursorScreenPoint(),
+          ),
+        );
+        beginDrag();
+        return;
+      }
+      if (mainWindow.isFullScreen()) {
+        exitFullscreenForDrag();
+        return;
+      }
       if (mainWindow.isMaximized()) restoreForDrag();
       beginDrag();
     });
@@ -1576,7 +1523,7 @@ if (!gotTheLock) {
     });
 
     onTrusted("window:drag-move", () => {
-      if (!mainWindow || mainWindow.isFullScreen()) return;
+      if (!mainWindow || isWindowFullscreen()) return;
       if (mainWindow.isMaximized()) {
         restoreForDrag();
         beginDrag();
@@ -1595,7 +1542,6 @@ if (!gotTheLock) {
       ) {
         mainWindow.setBounds(next);
       }
-      nativeSnap?.followMorph(); // restoring from maximize: keep the morph on the window
       if (snapEnabled) trackSnap(cursor);
     });
 
@@ -1603,35 +1549,26 @@ if (!gotTheLock) {
     handleTrusted("signer:sign-cover-url", (_event, payload: string) => {
       try {
         return signCoverUrl(payload);
-      } catch (err: any) {
+      } catch (err) {
         console.error("\x1b[41;37m signer \x1b[0m signCoverUrl error:", err);
         return payload;
       }
     });
+
+    handleTrusted("covers:fetch-local", (_event, url: unknown) =>
+      fetchCoverData(url, (target, init) => electronNet.fetch(target, init)),
+    );
+
+    onTrusted("edge:set-key", (_event, key: unknown) => setEdgeKey(key));
 
     handleTrusted(
       "signer:sign-request",
       (_event, request: SignRequestInput) => {
         try {
           return signRequest(request);
-        } catch (err: any) {
+        } catch (err) {
           console.error("\x1b[41;37m signer \x1b[0m signRequest error:", err);
-          return { error: String(err?.message || err) };
-        }
-      },
-    );
-
-    handleTrusted(
-      "signer:sign-monitor-request",
-      (_event, request: SignRequestInput) => {
-        try {
-          return signMonitorRequest(request);
-        } catch (err: any) {
-          console.error(
-            "\x1b[41;37m signer \x1b[0m signMonitorRequest error:",
-            err,
-          );
-          return { error: String(err?.message || err) };
+          return { error: errorText(err) };
         }
       },
     );
@@ -1700,11 +1637,11 @@ if (!gotTheLock) {
           const start = Date.now();
           try {
             return { ok: true, ms: Date.now() - start, value: await fn() };
-          } catch (err: any) {
+          } catch (err) {
             return {
               ok: false,
               ms: Date.now() - start,
-              error: String(err?.code || err?.message || err).slice(0, 120),
+              error: errorCode(err).slice(0, 120),
             };
           }
         };
@@ -1753,10 +1690,7 @@ if (!gotTheLock) {
                 });
                 sock.once("error", (err) => {
                   sock.destroy();
-                  done(
-                    false,
-                    String((err as any)?.code || err.message).slice(0, 120),
-                  );
+                  done(false, errorCode(err).slice(0, 120));
                 });
                 sock.connect(443, host);
               }),
@@ -1766,22 +1700,23 @@ if (!gotTheLock) {
         // tls handshake with verification off on purpose: a portal or proxy
         // still answers, and its (untrusted) cert + failed authorized flag
         // is exactly the evidence support needs.
+        type TlsCheck = {
+          host: string;
+          ok: boolean;
+          protocol?: string;
+          authorized?: boolean;
+          subject?: string;
+          issuer?: string;
+          ms: number;
+          error?: string;
+        };
         const tlsChecks = await Promise.all(
           list.map(
             (host) =>
-              new Promise<{
-                host: string;
-                ok: boolean;
-                protocol?: string;
-                authorized?: boolean;
-                subject?: string;
-                issuer?: string;
-                ms: number;
-                error?: string;
-              }>((resolve) => {
+              new Promise<TlsCheck>((resolve) => {
                 const start = Date.now();
-                const done = (patch: Record<string, unknown>) =>
-                  resolve({ host, ms: Date.now() - start, ...patch } as any);
+                const done = (patch: Omit<TlsCheck, "host" | "ms">) =>
+                  resolve({ host, ms: Date.now() - start, ...patch });
                 let sock: tls.TLSSocket;
                 try {
                   sock = tls.connect(
@@ -1793,15 +1728,20 @@ if (!gotTheLock) {
                       timeout: 5000,
                     },
                     () => {
-                      const cert = sock.getPeerCertificate() as any;
+                      // an empty object when the server sent no certificate
+                      const cert: Partial<tls.PeerCertificate> =
+                        sock.getPeerCertificate();
+                      // a field with several values comes as an array
+                      const one = (value: string | string[] | undefined) =>
+                        Array.isArray(value) ? value.join(", ") : value;
                       const subject =
-                        cert?.subject?.CN ||
-                        JSON.stringify(cert?.subject || {}).slice(0, 120) ||
+                        one(cert.subject?.CN) ||
+                        JSON.stringify(cert.subject || {}).slice(0, 120) ||
                         undefined;
                       const issuer =
-                        cert?.issuer?.O ||
-                        cert?.issuer?.CN ||
-                        JSON.stringify(cert?.issuer || {}).slice(0, 120) ||
+                        one(cert.issuer?.O) ||
+                        one(cert.issuer?.CN) ||
+                        JSON.stringify(cert.issuer || {}).slice(0, 120) ||
                         undefined;
                       const protocol = sock.getProtocol() || undefined;
                       const authorized = sock.authorized;
@@ -1815,22 +1755,13 @@ if (!gotTheLock) {
                       });
                     },
                   );
-                } catch (err: any) {
-                  done({
-                    ok: false,
-                    error: String(err?.message || err).slice(0, 120),
-                  });
+                } catch (err) {
+                  done({ ok: false, error: errorText(err).slice(0, 120) });
                   return;
                 }
                 sock!.once("error", (err) => {
                   sock.destroy();
-                  done({
-                    ok: false,
-                    error: String((err as any)?.code || err.message).slice(
-                      0,
-                      120,
-                    ),
-                  });
+                  done({ ok: false, error: errorCode(err).slice(0, 120) });
                 });
                 sock!.once("timeout", () => {
                   sock.destroy();
@@ -1842,22 +1773,23 @@ if (!gotTheLock) {
 
         // control endpoints outside our infra: if these pass but ours fail,
         // the break is past the user's lan, not on their machine.
-        const fetchControl = (
-          name: string,
-          url: string,
-          pick?: (body: string) => string | undefined,
-        ): Promise<{
+        type ControlCheck = {
           name: string;
           ok: boolean;
           status?: number;
           detail?: string;
           ms: number;
           error?: string;
-        }> =>
+        };
+        const fetchControl = (
+          name: string,
+          url: string,
+          pick?: (body: string) => string | undefined,
+        ): Promise<ControlCheck> =>
           new Promise((resolve) => {
             const start = Date.now();
-            const done = (patch: Record<string, unknown>) =>
-              resolve({ name, ms: Date.now() - start, ...patch } as any);
+            const done = (patch: Omit<ControlCheck, "name" | "ms">) =>
+              resolve({ name, ms: Date.now() - start, ...patch });
             let req: ReturnType<typeof https.get>;
             try {
               req = https.get(
@@ -1882,21 +1814,15 @@ if (!gotTheLock) {
                   });
                 },
               );
-            } catch (err: any) {
-              done({
-                ok: false,
-                error: String(err?.message || err).slice(0, 120),
-              });
+            } catch (err) {
+              done({ ok: false, error: errorText(err).slice(0, 120) });
               return;
             }
             req!.once("timeout", () => {
               req.destroy(new Error("timed out"));
             });
             req!.once("error", (err) => {
-              done({
-                ok: false,
-                error: String((err as any)?.code || err.message).slice(0, 120),
-              });
+              done({ ok: false, error: errorCode(err).slice(0, 120) });
             });
           });
 
@@ -1952,7 +1878,7 @@ if (!gotTheLock) {
               { timeout: 30000, maxBuffer: 16 * 1024 },
               (err, stdout) => {
                 const hops = parseTraceOutput(String(stdout || ""));
-                if (err && (err as any)?.code === "ENOENT") {
+                if (err?.code === "ENOENT") {
                   resolve({
                     host: traceHost,
                     ok: false,
@@ -1966,13 +1892,7 @@ if (!gotTheLock) {
                     ok: hops.length > 0,
                     hops,
                     ms: Date.now() - start,
-                    ...(!err
-                      ? {}
-                      : {
-                          error: String(
-                            (err as any)?.code || err.message,
-                          ).slice(0, 120),
-                        }),
+                    ...(!err ? {} : { error: errorCode(err).slice(0, 120) }),
                   });
                 }
               },
@@ -2048,6 +1968,9 @@ if (!gotTheLock) {
       if (!app.isPackaged) {
         return { available: false, error: "Updater is disabled in dev mode" };
       }
+      if (UPDATES_DISABLED) {
+        return { available: false, error: "Updates are off in this build" };
+      }
       try {
         const result = await autoUpdater.checkForUpdates();
         return {
@@ -2061,10 +1984,10 @@ if (!gotTheLock) {
               ? result.updateInfo.releaseNotes
               : undefined,
         };
-      } catch (err: any) {
+      } catch (err) {
         return {
           available: false,
-          error: err?.message || "Failed to check for updates",
+          error: errorText(err) || "Failed to check for updates",
         };
       }
     });
@@ -2082,7 +2005,7 @@ if (!gotTheLock) {
         if (autoUpdater.autoDownload) return { success: true };
         return {
           success: false,
-          error: err?.message || "Failed to download update",
+          error: errorText(err) || "Failed to download update",
         };
       }
     });
@@ -2133,7 +2056,7 @@ if (!gotTheLock) {
     });
 
     // automatic update check after window initialization (packaged app only)
-    if (app.isPackaged) {
+    if (app.isPackaged && !UPDATES_DISABLED) {
       setTimeout(() => {
         autoUpdater.checkForUpdates().catch((err) => {
           console.error(

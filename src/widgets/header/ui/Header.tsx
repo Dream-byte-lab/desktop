@@ -1,11 +1,6 @@
 import { forwardRef, memo } from "react";
-import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
-import WindowControls, {
-  WINDOW_CONTROLS_LAYOUT_ID,
-  WINDOW_CONTROLS_MORPH,
-} from "@/features/navigation/ui/WindowControls";
-import logo from "@/assets/logo.svg";
+import WindowControls from "@/features/navigation/ui/WindowControls";
+import { useWindowState } from "@/features/navigation";
 import { cn } from "@/shared/lib";
 import { HistoryNavIsland } from "./HistoryNavIsland";
 
@@ -17,44 +12,30 @@ export const Header = forwardRef<HTMLElement, HeaderProps>(function Header(
   { className },
   ref,
 ) {
+  const { usesNativeControls } = useWindowState();
   return (
     <header
       ref={ref}
       data-window-drag
       className={cn(
-        "relative z-45 w-full shrink-0 select-none bg-transparent h-[50px] flex items-center justify-between",
+        "relative z-45 w-full shrink-0 select-none bg-transparent h-[28px] flex items-center justify-between",
         className,
       )}
     >
-      <div className="w-[58px] h-full flex items-center justify-center shrink-0">
-        <Link
-          to="/"
-          data-no-window-drag
-          title="Linerave"
-          className="flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
-        >
-          <img
-            src={logo}
-            alt="Linerave"
-            width={39}
-            height={30}
-            className="h-[30px] w-auto object-contain rounded-[7px] select-none"
-            draggable={false}
-          />
-        </Link>
-      </div>
+      <HistoryNavIsland className="ml-[8px] gap-[8px]" />
 
       <div className="flex items-center gap-[8px] mr-[6px] shrink-0">
-        <HistoryNavIsland />
-        <motion.div
-          layoutId={WINDOW_CONTROLS_LAYOUT_ID}
-          transition={WINDOW_CONTROLS_MORPH}
-          data-no-window-drag
-          data-no-tooltip="true"
-          className="h-[38px] flex items-center gap-[2px] px-[4px] rounded-item shrink-0 border border-rim bg-bg-glass backdrop-blur-[16px] backdrop-saturate-150"
-        >
-          <WindowControls bare />
-        </motion.div>
+        {!usesNativeControls && (
+          <div
+            data-no-window-drag
+            data-window-controls
+            data-no-tooltip="true"
+            className="flex items-center gap-[10px] shrink-0 select-none pointer-events-auto"
+          >
+            {/* on the canvas: theme colors, like the history arrows (white vanished on light) */}
+            <WindowControls bare />
+          </div>
+        )}
       </div>
     </header>
   );

@@ -515,7 +515,7 @@ export class LineraveBundleChannel {
         fs.mkdirSync(tempDir, { recursive: true });
         const tempArchive = path.join(tempDir, "archive.tar.gz");
         fs.writeFileSync(tempArchive, archive);
-        tar.extract({ sync: true, file: tempArchive, cwd: tempDir });
+        await tar.extract({ file: tempArchive, cwd: tempDir });
         if (!fs.existsSync(path.join(tempDir, "dist", "index.html"))) {
           return {
             staged: false,

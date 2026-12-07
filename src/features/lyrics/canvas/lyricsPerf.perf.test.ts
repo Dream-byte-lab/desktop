@@ -285,7 +285,7 @@ describe("FrameLoop demand rates (production loop, manual rAF)", () => {
         now += 1000 / 60;
         pumpFrame(now);
         virtualNow += 50;
-        for (const [id, timer] of [...timers]) {
+        for (const [id, timer] of Array.from(timers)) {
           if (timer.at <= virtualNow) {
             timers.delete(id);
             timer.cb();

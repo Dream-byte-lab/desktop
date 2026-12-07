@@ -1,15 +1,21 @@
 import { useEffect, useMemo } from "react";
 import { useTranslation, type TFunction } from "@/languages";
+import {
+  isHiddenTrack,
+  useHiddenStore,
+} from "@/features/player/store/hiddenStore";
+import type { HiddenItem } from "@/shared/api";
 import { queryCache } from "@/shared/cache/queryCache";
 import type { Track } from "@/shared/types";
 import type { CollectionPageData } from "@/features/collection/hooks/useCollection";
 import { buildMixes, type ForYouMix } from "../lib/forYouFeed";
 import { useDailyMixSnapshot, useForYouCandidates } from "./useForYouFeed";
 
+// the server sends the mix's artists and tracks; the cover is the first
+// track's and the subtitle is built from the artists here
 export interface DailyMix {
   id: string;
   title: string;
-  description: string;
   clusterArtists: string[];
   coverUrl?: string;
   trackCount: number;
@@ -89,31 +95,47 @@ function mixTitle(mix: ForYouMix, t: TFunction): string {
   }
 }
 
-function mixDescription(mix: ForYouMix, t: TFunction): string {
-  switch (mix.basis.kind) {
-    case "playlistGenre":
-      return t("forYou.mixGenreSubtitle");
-    case "artistFamily":
-      return t("forYou.mixFamilySubtitle");
-    case "era":
-      return t("forYou.mixEraSubtitle");
-    case "derivedEnergy":
-      return t("forYou.moodsDerived");
-    case "derivedTempo":
-      return t("forYou.moodsDerived");
-  }
-}
-
 function toDailyMix(mix: ForYouMix, t: TFunction): DailyMix {
   return {
     id: mix.id,
     title: mixTitle(mix, t),
-    description: mixDescription(mix, t),
     clusterArtists: getDailyMixArtists(undefined, mix.tracks, 4),
     coverUrl: mix.tracks[0]?.coverUrl || undefined,
     trackCount: mix.tracks.length,
     tracks: mix.tracks,
   };
+}
+
+function withoutHidden(mixes: DailyMix[], hidden: HiddenItem[]): DailyMix[] {
+  if (hidden.length === 0) return mixes;
+  return mixes.flatMap((mix) => {
+    const tracks = mix.tracks.filter((track) => !isHiddenTrack(track, hidden));
+    if (tracks.length === mix.tracks.length) return [mix];
+    if (tracks.length === 0) return [];
+    return [
+      {
+        ...mix,
+        tracks,
+        trackCount: tracks.length,
+        coverUrl: tracks.find((track) => track.coverUrl)?.coverUrl,
+      },
+    ];
+  });
+}
+
+export function primeMixCollection(mix: DailyMix): void {
+  const collectionData: CollectionPageData = {
+    type: "playlist",
+    title: mix.title,
+    author:
+      mix.clusterArtists.length > 0
+        ? mix.clusterArtists.join(", ")
+        : "Daily Mix",
+    coverUrl: mix.coverUrl || "",
+    tracks: mix.tracks,
+    isDailyMix: true,
+  };
+  queryCache.set(`collection:playlist:${mix.id}`, collectionData, 10 * 60_000);
 }
 
 function primeMixCollections(mixes: DailyMix[]): void {
@@ -125,7 +147,6 @@ function primeMixCollections(mixes: DailyMix[]): void {
         mix.clusterArtists.length > 0
           ? mix.clusterArtists.join(", ")
           : "Daily Mix",
-      description: mix.description,
       coverUrl: mix.coverUrl || "",
       tracks: mix.tracks,
       // Matches the cold-resolved shape (localMixResolver), so a
@@ -169,9 +190,15 @@ export function useDailyMixes() {
     [mixes, t],
   );
 
-  useEffect(() => {
-    if (data) primeMixCollections(data);
-  }, [data]);
+  const hidden = useHiddenStore((state) => state.items);
+  const visible = useMemo(
+    () => (data ? withoutHidden(data, hidden) : EMPTY_MIXES),
+    [data, hidden],
+  );
 
-  return { data: data ?? EMPTY_MIXES, isLoading: candidatesData.isLoading };
+  useEffect(() => {
+    primeMixCollections(visible);
+  }, [visible]);
+
+  return { data: visible, isLoading: candidatesData.isLoading };
 }

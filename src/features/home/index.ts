@@ -15,10 +15,6 @@ export {
   type DailyMixCardProps,
 } from "./ui/DailyMixCard";
 export {
-  default as MixFluidSquare,
-  type MixFluidSquareProps,
-} from "./ui/MixFluidSquare";
-export {
   default as DailyMixCover,
   type DailyMixCoverProps,
 } from "./ui/DailyMixCover";

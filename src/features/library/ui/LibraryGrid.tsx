@@ -1,10 +1,13 @@
 import { useMemo, useState, useCallback } from "react";
 import { useStableNavigate } from "@/shared/hooks/useStableNavigate";
 import AlbumCard from "@/features/collection/ui/AlbumCard";
+import { openRelease } from "@/features/collection/lib/openRelease";
 import { collectionPreviewState } from "@/features/collection/lib/collectionPreview";
 import { prefetchCollection } from "@/features/collection/hooks/useCollection";
 import PlaylistCard from "./PlaylistCard";
 import SourceBadge from "./SourceBadge";
+import { PinFill } from "@mingcute/react";
+import { useSidebarPrefsStore } from "../store/sidebarPrefsStore";
 import CoverImage from "@/features/covers/ui/CoverImage";
 import DropdownMenu, { type DropdownMenuItem } from "@/shared/ui/DropdownMenu";
 import type {
@@ -21,7 +24,15 @@ import {
   usePinnedPlaylistIds,
 } from "../lib/playlistIdentity";
 import { openPlaylistCoverPicker } from "../lib/playlistCoverPicker";
-import { LuTrash2, LuPin, LuImage, LuRotateCcw } from "react-icons/lu";
+import {
+  LuTrash2,
+  LuPin,
+  LuImage,
+  LuRotateCcw,
+  LuGlobe,
+  LuLock,
+} from "react-icons/lu";
+import { usePlaylistVisibility } from "../hooks/usePlaylistVisibility";
 import { More2Fill, PlaylistFill, AddLine, Search3Fill } from "@mingcute/react";
 import { useRomanized } from "@/shared/text";
 
@@ -107,6 +118,7 @@ function useItemMenuItems(item: LibraryItemViewModel): DropdownMenuItem[] {
   const { t } = useTranslation();
   const pinnedIds = usePinnedPlaylistIds();
   const customCover = useCustomCover(item.id);
+  const { changeVisibility } = usePlaylistVisibility();
   return useMemo(() => {
     if (item.source) return [];
     const entityType =
@@ -156,8 +168,29 @@ function useItemMenuItems(item: LibraryItemViewModel): DropdownMenuItem[] {
             : []),
         ]
       : [];
+    // only the user's own playlists carry a visibility (LibraryPage sets it)
+    const visibility: DropdownMenuItem[] =
+      item.kind === "playlist" && item.isPublic !== undefined
+        ? [
+            {
+              id: "visibility",
+              label: t(
+                item.isPublic
+                  ? "playlist.make_private"
+                  : "playlist.make_public",
+              ),
+              icon: item.isPublic ? (
+                <LuLock size={15} />
+              ) : (
+                <LuGlobe size={15} />
+              ),
+              onClick: () => void changeVisibility(item.id, !item.isPublic),
+            },
+          ]
+        : [];
     return [
       ...identityItems,
+      ...visibility,
       {
         id: "remove-from-library",
         label: t("common.remove_from_library"),
@@ -190,8 +223,21 @@ function useItemMenuItems(item: LibraryItemViewModel): DropdownMenuItem[] {
     item.href,
     pinnedIds,
     customCover,
+    item.isPublic,
+    changeVisibility,
     t,
   ]);
+}
+
+function ItemBadge({ item }: { item: LibraryItemViewModel }) {
+  const pinned = useSidebarPrefsStore((state) =>
+    state.pinnedPlaylistIds.includes(item.id),
+  );
+  if (item.source) return <SourceBadge source={item.source} />;
+  if (pinned && item.kind === "playlist") {
+    return <PinFill size={12} className="shrink-0 text-text-tertiary" />;
+  }
+  return null;
 }
 
 function LibraryItemCard({ item }: { item: LibraryItemViewModel }) {
@@ -206,7 +252,7 @@ function LibraryItemCard({ item }: { item: LibraryItemViewModel }) {
         coverUrl={item.imageUrl}
         trackCount={item.trackCount}
         subtitle={item.source ? item.subtitle : undefined}
-        badge={<SourceBadge source={item.source} />}
+        badge={<ItemBadge item={item} />}
         menuItems={menuItems}
       />
     );
@@ -222,7 +268,7 @@ function LibraryItemCard({ item }: { item: LibraryItemViewModel }) {
       href={item.href}
       linkState={link.state}
       onPointerDown={link.prefetch}
-      badge={<SourceBadge source={item.source} />}
+      badge={<ItemBadge item={item} />}
       menuItems={menuItems}
       playlistId={item.kind === "playlist" ? item.id : undefined}
     />
@@ -258,7 +304,14 @@ function LibraryItemRow({ item }: { item: LibraryItemViewModel }) {
     <div
       onContextMenu={handleContextMenu}
       onPointerDown={link.prefetch}
-      onClick={() => navigate(item.href, link.state)}
+      onClick={() => {
+        const open = () => navigate(item.href, link.state);
+        if (item.kind !== "album" || !item.href.startsWith("/collection?")) {
+          open();
+          return;
+        }
+        void openRelease(item.id, open, { trackCount: item.trackCount });
+      }}
       className="w-full flex items-center justify-between rounded-control p-[8px] outline-none transition-colors duration-150 ease-out cursor-pointer hover:bg-border-alpha-14 select-none"
     >
       <div className="flex items-center gap-[16px] min-w-0">

@@ -1,6 +1,7 @@
 import { linerDb } from "@/shared/storage/linerDb";
 import { useLocalLibraryStore } from "@/features/library/local/store/localLibraryStore";
 import { useSavedTracksStore } from "@/features/library/saved/store/savedTracksStore";
+import { useCachedTracksStore } from "@/features/library/cached/store/cachedTracksStore";
 import {
   audioCache,
   DEFAULT_AUDIO_CACHE_LIMIT_BYTES,
@@ -11,7 +12,7 @@ import {
   clearPersistedScreenCache,
   clearScreenCache,
 } from "@/shared/cache/screenCache";
-import { lyricsCache } from "@/features/lyrics";
+import { lyricsCache, removeStoredLyrics } from "@/features/lyrics";
 import { clearCoverRegistry } from "@/features/covers";
 import { useSearchHistoryStore } from "@/features/search/store/searchHistoryStore";
 import { debouncedStorage } from "@/shared/utils/storage";
@@ -546,11 +547,82 @@ export async function clearStorageCategories(
   }
 }
 
+export async function removeTrackFromCache(trackId: string): Promise<void> {
+  await useCachedTracksStore.getState().remove(trackId);
+  await removeStoredLyrics(trackId);
+  await refreshStorageAnalytics(true).catch(() => null);
+}
+
 export async function openCacheFolder(): Promise<boolean> {
   if (typeof window !== "undefined" && window.linerElectron?.openCacheFolder) {
     return window.linerElectron.openCacheFolder();
   }
   return false;
+}
+
+export interface StorageLocation {
+  custom: boolean;
+  dir: string;
+  unavailable: boolean;
+  result: { ok: boolean; to: string | null } | null;
+}
+
+export type LocationPlanStatus =
+  "ok" | "same" | "nested" | "unwritable" | "no-space" | "cancelled";
+
+export interface LocationPlan {
+  status: LocationPlanStatus;
+  target: string | null;
+  bytes: number;
+  freeBytes: number | null;
+  existing: boolean;
+}
+
+const CANCELLED_PLAN: LocationPlan = {
+  status: "cancelled",
+  target: null,
+  bytes: 0,
+  freeBytes: null,
+  existing: false,
+};
+
+const electronBridge = () =>
+  typeof window !== "undefined" ? window.linerElectron : null;
+
+export async function getStorageLocation(): Promise<StorageLocation> {
+  const bridge = electronBridge();
+  const fallback: StorageLocation = {
+    custom: false,
+    dir: "",
+    unavailable: false,
+    result: null,
+  };
+  if (!bridge?.getStorageLocation) return fallback;
+  return bridge.getStorageLocation().catch(() => fallback);
+}
+
+export async function pickStorageLocation(): Promise<LocationPlan> {
+  const bridge = electronBridge();
+  if (!bridge?.pickStorageLocation) return CANCELLED_PLAN;
+  return (await bridge
+    .pickStorageLocation()
+    .catch(() => CANCELLED_PLAN)) as LocationPlan;
+}
+
+export async function planStorageReset(): Promise<LocationPlan> {
+  const bridge = electronBridge();
+  if (!bridge?.planStorageReset) return CANCELLED_PLAN;
+  return (await bridge
+    .planStorageReset()
+    .catch(() => CANCELLED_PLAN)) as LocationPlan;
+}
+
+export async function applyStorageLocation(
+  target: string | null,
+): Promise<string> {
+  const bridge = electronBridge();
+  if (!bridge?.applyStorageLocation) return "cancelled";
+  return bridge.applyStorageLocation(target).catch(() => "cancelled");
 }
 
 export async function openDownloadsFolder(): Promise<boolean> {
@@ -596,6 +668,16 @@ function writePersistedAnalytics(data: StorageAnalytics): void {
 
 let cachedStorageAnalytics: StorageAnalytics | null = readPersistedAnalytics();
 let inflightAnalytics: Promise<StorageAnalytics> | null = null;
+const analyticsListeners = new Set<(data: StorageAnalytics) => void>();
+
+export function subscribeStorageAnalytics(
+  listener: (data: StorageAnalytics) => void,
+): () => void {
+  analyticsListeners.add(listener);
+  return () => {
+    analyticsListeners.delete(listener);
+  };
+}
 
 export function forgetStorageAnalytics(): void {
   cachedStorageAnalytics = null;
@@ -624,6 +706,7 @@ export async function refreshStorageAnalytics(
     const data = await request;
     cachedStorageAnalytics = data;
     writePersistedAnalytics(data);
+    for (const listener of analyticsListeners) listener(data);
     return data;
   } finally {
     if (inflightAnalytics === request) {

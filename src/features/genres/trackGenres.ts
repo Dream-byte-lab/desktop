@@ -53,10 +53,6 @@ interface MembershipRecord {
   byPlaylist: Record<string, { trackIds: string[]; fetchedAtMs: number }>;
 }
 
-function emptyMembership(): MembershipRecord {
-  return { version: 1, byPlaylist: {} };
-}
-
 export class PlaylistMembershipIndex {
   private byPlaylist = new Map<
     string,

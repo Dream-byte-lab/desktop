@@ -36,6 +36,7 @@ renderer.log
 .env
 .env.*
 !.env.example
+!.env.staging
 
 # typescript
 *.tsbuildinfo
@@ -45,10 +46,10 @@ renderer.log
 signer/
 
 # agent rules
-AGENTS.md
 GEMINI.md
 .agents/
 .agent/
+.claude/
 
 brag-output/
 scratch/

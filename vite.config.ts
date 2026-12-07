@@ -1,12 +1,18 @@
+import type { ChildProcess } from "node:child_process";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import icons from "unplugin-icons/vite";
 import electron from "vite-plugin-electron/simple";
 import path from "path";
 import pkg from "./package.json" with { type: "json" };
 import { contentSecurityPolicyPlugin } from "./vite.csp.ts";
 
 export default defineConfig(({ command, mode }) => {
+  const channel =
+    process.env.LINER_CHANNEL ??
+    loadEnv(mode, process.cwd(), ["LINER_CHANNEL"]).LINER_CHANNEL ??
+    "production";
   if (command === "serve") {
     const devEnv = loadEnv(mode, process.cwd(), ["LINER_", "VITE_API_URL"]);
     for (const name of [
@@ -35,14 +41,35 @@ export default defineConfig(({ command, mode }) => {
       // web version is intentional there, so the "should run
       // inside Electron" heads-up stays hidden.
       __LINERAVE_WEB__: JSON.stringify(Boolean(process.env.WEB_BASE)),
+      __LINER_CHANNEL__: JSON.stringify(channel),
     },
     plugins: [
       react(),
       tailwindcss(),
+      icons({ compiler: "jsx", jsx: "react" }),
       contentSecurityPolicyPlugin(),
       electron({
         main: {
           entry: "electron/main.ts",
+          onstart({ startup }) {
+            const launch = async () => {
+              await startup();
+              const app = (process as unknown as { electronApp?: ChildProcess })
+                .electronApp;
+              if (!app) return;
+              app.removeAllListeners("exit");
+              app.on("exit", (code: number | null) => {
+                if (code === 75) void launch();
+                else process.exit(code ?? 0);
+              });
+            };
+            void launch();
+          },
+          vite: {
+            define: {
+              __LINER_CHANNEL__: JSON.stringify(channel),
+            },
+          },
         },
         preload: {
           input: "electron/preload.ts",

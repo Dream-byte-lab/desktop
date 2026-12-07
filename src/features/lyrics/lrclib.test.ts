@@ -293,7 +293,7 @@ describe("lrclib candidate persistence through lyricsCache", () => {
     lyricsCache.clear();
   });
 
-  it("round-trips an LRCLIB candidate through the per-provider cache and storage", async () => {
+  it("round-trips an LRCLIB candidate through the per-provider cache", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(SYNCED_RECORD));
     vi.stubGlobal("fetch", fetchMock);
     try {
@@ -309,11 +309,6 @@ describe("lrclib candidate persistence through lyricsCache", () => {
       expect(back?.provider).toBe("LRCLIB");
       expect(back?.lyrics.content).toContain("Blue skies");
       expect(lyricsCache.has("track-lrclib", "lrclib")).toBe(true);
-
-      // and it actually landed in localStorage, not only in memory
-      const raw = store.get("liner_lyrics_v2_item_track-lrclib");
-      expect(raw).toBeTruthy();
-      expect(JSON.parse(raw!).providers.lrclib.provider).toBe("LRCLIB");
     } finally {
       vi.unstubAllGlobals();
     }

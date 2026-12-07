@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { playerEngine, type PlayerState } from "../engine/playerEngine";
 import { FLAT_EQ } from "../engine/equalizer";
+import { DEFAULT_EQ, DEFAULT_SPEED_PITCH } from "../engine/trackAudioOverrides";
 
 const EMPTY_STATE: PlayerState = {
   status: "idle",
@@ -20,6 +21,7 @@ const EMPTY_STATE: PlayerState = {
   audioQuality: "high",
   miniPlayerStyle: "default",
   accentVariant: "default",
+  audioOutputDeviceId: "default",
   pauseOnDeviceChange: true,
   keepPlayingWhenScreenOff: true,
   songFadeSeconds: 0,
@@ -37,6 +39,9 @@ const EMPTY_STATE: PlayerState = {
   isEqEnabled: false,
   eqGains: FLAT_EQ,
   eqCustomPresets: [],
+  globalSpeedPitch: DEFAULT_SPEED_PITCH,
+  globalEq: DEFAULT_EQ,
+  trackAudioOverrides: {},
 };
 
 export function usePlayerState(): PlayerState {

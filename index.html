@@ -13,12 +13,11 @@
     />
     <style>
       :root {
-        --font-inter:
-          "SF Pro Text", -apple-system, "Segoe UI Variable Text", "Segoe UI",
-          "Inter Variable", "Inter", sans-serif;
-        --font-display-family:
-          "SF Pro Display", -apple-system, "Segoe UI Variable Display",
-          "Segoe UI", "Inter Variable", "Inter", sans-serif;
+        --font-inter: "Inter Variable", "Inter", sans-serif;
+        /* bundled SF Pro (src/assets/fonts) on every OS, the macOS system
+           font and Inter only while it loads */
+        --font-sf:
+          "SF Pro", -apple-system, BlinkMacSystemFont, var(--font-inter);
         --font-geist-mono: "Geist Mono", monospace;
         --font-roboto-flex: "Roboto Flex", sans-serif;
         --font-montserrat-family: "Montserrat", sans-serif;

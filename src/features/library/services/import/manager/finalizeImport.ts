@@ -6,6 +6,8 @@ const FALLBACK_CONCURRENCY = 4;
 export interface FinalizedPlaylist {
   playlistId: string;
   saved: number;
+  /** Tracks the playlist limit turned away (the bulk add reports them as a count). */
+  overLimit: number;
   /** Tracks that could not be saved, named — a save failure is never silent and never fatal to the rest. */
   failedTracks: Track[];
 }
@@ -31,8 +33,12 @@ async function addOneByOne(
     while (cursor < tracks.length) {
       const track = tracks[cursor++];
       try {
-        await api.addPlaylistTrack(playlistId, track.id, track);
-        saved += 1;
+        const result = await api.addPlaylistTrack(playlistId, track.id);
+        if (result.rejected > 0 || result.overLimit > 0) {
+          failedTracks.push(track);
+        } else {
+          saved += 1;
+        }
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           saved += 1;
@@ -54,18 +60,24 @@ async function addOneByOne(
 async function addTracks(
   playlistId: string,
   tracks: Track[],
-): Promise<{ saved: number; failedTracks: Track[] }> {
+): Promise<{ saved: number; failedTracks: Track[]; overLimit: number }> {
   try {
-    const result = await api.addPlaylistTrackSnapshots(playlistId, tracks);
-    if (result.added >= tracks.length)
-      return { saved: result.added, failedTracks: [] };
+    const result = await api.addPlaylistTracks(
+      playlistId,
+      tracks.map((track) => track.id),
+    );
+    const landed = result.added + result.duplicates;
+    if (result.overLimit > 0)
+      return { saved: landed, failedTracks: [], overLimit: result.overLimit };
+    if (landed >= tracks.length)
+      return { saved: landed, failedTracks: [], overLimit: 0 };
     // The batch claims a partial save but cannot say which tracks
     // landed; settle it per track instead of guessing or failing.
-    return addOneByOne(playlistId, tracks);
+    return { ...(await addOneByOne(playlistId, tracks)), overLimit: 0 };
   } catch {
     // Any batch failure degrades to per-track saving: one bad song
     // (or one bad batch) must never orphan the whole playlist.
-    return addOneByOne(playlistId, tracks);
+    return { ...(await addOneByOne(playlistId, tracks)), overLimit: 0 };
   }
 }
 
@@ -81,9 +93,9 @@ export async function finalizeImportedPlaylist(
       : {}),
   });
   const unique = uniqueTracks(tracks);
-  const { saved, failedTracks } =
+  const { saved, failedTracks, overLimit } =
     unique.length > 0
       ? await addTracks(playlist.id, unique)
-      : { saved: 0, failedTracks: [] as Track[] };
-  return { playlistId: playlist.id, saved, failedTracks };
+      : { saved: 0, failedTracks: [] as Track[], overLimit: 0 };
+  return { playlistId: playlist.id, saved, failedTracks, overLimit };
 }

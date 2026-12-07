@@ -19,12 +19,17 @@ let evaluatorInstalled = false;
 function installPlayerEvaluator(): void {
   if (evaluatorInstalled) return;
   Platform.shim.eval = async (data, env) => {
-    const args = [env.n, env.sp, env.sig].map((value) =>
-      JSON.stringify(value ?? ""),
-    );
-    return new Function(
-      `${data.output}\nreturn process(${args.join(", ")});`,
-    )();
+    const evaluate = window.linerElectron?.youtubePlayerEval;
+    if (!evaluate)
+      throw new InnertubeError(
+        "YouTube playback needs a newer Liner app version.",
+        501,
+      );
+    return evaluate(data.output, {
+      n: String(env.n ?? ""),
+      sp: String(env.sp ?? ""),
+      sig: String(env.sig ?? ""),
+    });
   };
   evaluatorInstalled = true;
 }
@@ -35,7 +40,8 @@ async function createSession(visitorData: string): Promise<WebRemixSession> {
     user_agent: navigator.userAgent,
     generate_session_locally: true,
     retrieve_player: true,
-    fetch: (input, init) => fetch(input, init),
+
+    fetch: (input, init) => fetch(input, { ...init, credentials: "omit" }),
   });
   return { visitorData, innertube };
 }

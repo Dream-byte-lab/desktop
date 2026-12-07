@@ -60,7 +60,7 @@ function YourSavedAlbumsSection({
 }: YourSavedAlbumsSectionProps) {
   return (
     <div className="flex flex-col">
-      <SectionHeading title={title} icon={icon} marginTop={headingMarginTop} />
+      <SectionHeading title={title} badge={icon} marginTop={headingMarginTop} />
       <ScrollableRow className="flex gap-[28px] pl-3 pr-3 mt-[12px] overflow-x-auto pb-[2px]">
         {albums.map((album) => (
           <SavedAlbumCard key={album.id} album={album} />

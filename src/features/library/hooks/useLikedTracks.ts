@@ -1,7 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { api, getAuthSession, toClientTrack } from "@/shared/api";
-import type { Track } from "@/shared/types";
+import {
+  api,
+  getAuthSession,
+  toClientTrack,
+  toContractTrack,
+} from "@/shared/api";
+import { usePlayerStore } from "@/features/player/store/playerStore";
 import { notifyLibraryChanged } from "./usePlaylists";
+import type { Track } from "@/shared/types";
 
 type LikedData = { tracks: Track[]; total: number };
 const EMPTY: LikedData = { tracks: [], total: 0 };
@@ -274,13 +280,21 @@ function settleLikeWaiters(trackId: string, error?: unknown) {
 }
 
 function dropLikeSyncState() {
-  for (const trackId of [...likeWaiters.keys()]) {
+  for (const trackId of Array.from(likeWaiters.keys())) {
     settleLikeWaiters(
       trackId,
       new Error("Account changed before this change was sent"),
     );
   }
   desiredLikes.clear();
+}
+
+function findKnownTrack(trackId: string): Track | undefined {
+  const player = usePlayerStore.getState();
+  if (player.currentTrack?.id === trackId) return player.currentTrack;
+  const fromQueue = player.queue.find((item) => item.id === trackId);
+  if (fromQueue) return fromQueue;
+  return cache.tracks.find((item) => item.id === trackId);
 }
 
 async function syncTrackLike(trackId: string, confirmed: boolean) {
@@ -299,8 +313,15 @@ async function syncTrackLike(trackId: string, confirmed: boolean) {
         throw new Error("Account changed before this change was sent");
       }
       sent = true;
-      if (wanted) await api.likeTrack(trackId);
-      else await api.unlikeTrack(trackId);
+      if (wanted) {
+        const known = findKnownTrack(trackId);
+        await api.likeTrack(
+          trackId,
+          known ? toContractTrack(known) : undefined,
+        );
+      } else {
+        await api.unlikeTrack(trackId);
+      }
       serverLiked = wanted;
     }
   } catch (error) {

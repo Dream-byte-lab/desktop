@@ -6,6 +6,7 @@ export { default as LibraryGrid } from "./ui/LibraryGrid";
 export { default as LibraryTabs } from "./ui/LibraryTabs";
 export {
   default as PlaylistCard,
+  CoverCollage,
   type PlaylistCardProps,
 } from "./ui/PlaylistCard";
 
@@ -28,6 +29,7 @@ export * from "./hooks";
 // Store
 export * from "./store/modalStore";
 export * from "./store/importStore";
+export * from "./store/sidebarPrefsStore";
 
 export { LocalTracksPage, LocalFilesCard, LocalDropZone } from "./local";
 export { CachedTracksPage, CachedSongsCard } from "./cached";

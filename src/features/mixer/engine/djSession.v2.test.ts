@@ -4,11 +4,7 @@ import type { TrackAnalysis, TrackSection } from "./analyseTrack";
 import { DjBrain } from "./brain";
 import type { KeyEstimate } from "./detectKey";
 import type { VocalActivityCurve } from "./detectVocals";
-import {
-  createJoinHistory,
-  type JoinLogStorage,
-  type JoinRecord,
-} from "./joinHistory";
+import { createJoinHistory, type JoinLogStorage } from "./joinHistory";
 import { familyOfRecipe } from "./candidates";
 import type { TransitionRecipe } from "./recipe";
 import type { PreparedTrack } from "./trackSource";

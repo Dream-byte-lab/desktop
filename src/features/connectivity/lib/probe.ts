@@ -64,7 +64,12 @@ export async function probeConnection(): Promise<ConnectionProbe> {
     api,
     internet,
     youtube: net ? net.youtube : null,
-    youtubeFailure: net?.youtubeFailure ?? null,
+    youtubeFailure:
+      net?.youtubeFailure == null
+        ? null
+        : net.youtubeFailure === "timeout"
+          ? "timeout"
+          : "blocked",
     country: net?.country ?? null,
   };
 }

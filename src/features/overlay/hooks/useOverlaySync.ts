@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { playerEngine } from "@/features/player/engine/playerEngine";
 import { usePlayerStore } from "@/features/player/store/playerStore";
 import {
@@ -11,9 +11,16 @@ import { useCoverSrc } from "@/features/covers";
 import { getAuthSession } from "@/shared/api";
 import { useAuthStore } from "@/features/auth/store/authStore";
 import { showToast } from "@/shared/ui/Toast";
+import { trackArtistNames } from "@/shared/lib/trackArtistNames";
 import type { OverlayAction, OverlayStatePayload } from "../contracts";
 import { useOverlaySettingsStore } from "../store/overlaySettingsStore";
 import { useShortcutsStore } from "@/features/shortcuts/store/shortcutsStore";
+import { useLyricsStore } from "@/features/lyrics/store/lyricsStore";
+import {
+  accentTones,
+  useAccentStore,
+} from "@/features/settings/store/accentStore";
+import { toOverlayLyrics } from "../lib/overlayLyrics";
 
 const PLAYING_RESYNC_DRIFT_MS = 1_500;
 const PAUSED_RESYNC_DRIFT_MS = 250;
@@ -38,6 +45,24 @@ export function useOverlaySync() {
   const effectiveCover = useCoverSrc(currentTrack?.coverUrl);
   const isLiked = useIsTrackLiked(currentTrack?.id);
   const toggleLike = useToggleTrackLike();
+  // the current track's synced lyrics for the overlay's lyrics tray
+  const syncedLines = useLyricsStore((s) => s.syncedLines);
+  const lyricsTrackId = useLyricsStore((s) => s.currentLyricsTrackId);
+  const currentTrackId = currentTrack?.id;
+  const showLyrics = useOverlaySettingsStore((s) => s.showLyrics);
+  const overlayLyrics = useMemo(
+    () =>
+      showLyrics && currentTrackId && lyricsTrackId === currentTrackId
+        ? toOverlayLyrics(currentTrackId, syncedLines)
+        : null,
+    [showLyrics, currentTrackId, lyricsTrackId, syncedLines],
+  );
+  const mascot = useOverlaySettingsStore((s) => s.mascot);
+  const accentChoice = useAccentStore((s) => s.accent);
+  const accent = accentTones(accentChoice, true).fill;
+  const openMainOnDoubleClick = useOverlaySettingsStore(
+    (s) => s.openMainOnDoubleClick,
+  );
   const sentPositionRef = useRef<SentPosition | null>(null);
   const lastUnmutedLevelRef = useRef(DEFAULT_UNMUTE_LEVEL);
   const [seekTick, setSeekTick] = useState(0);
@@ -59,6 +84,8 @@ export function useOverlaySync() {
       shortcut: s.shortcut,
       autoShowOnMinimize: s.autoShowOnMinimize,
       alwaysOnTop: s.alwaysOnTop,
+      autoShowOnBlur: s.autoShowOnBlur,
+      rememberPosition: s.rememberPosition,
     });
   }, []);
 
@@ -133,10 +160,7 @@ export function useOverlaySync() {
           }
           case "like":
             if (currentTrack) {
-              const fromGlobal = Boolean(
-                (action.payload as any)?.fromGlobalShortcut ||
-                (action as any).fromGlobalShortcut,
-              );
+              const fromGlobal = Boolean(action.payload?.fromGlobalShortcut);
               toggleLike(currentTrack.id, {
                 onSuccess: (liked) => {
                   if (!fromGlobal) return;
@@ -202,22 +226,7 @@ export function useOverlaySync() {
     if (!window.linerElectron?.overlayUpdateState) return;
     if (!isAuthenticated) return;
 
-    const artistName =
-      (currentTrack?.artists && typeof currentTrack.artists === "string"
-        ? currentTrack.artists
-        : "") ||
-      ((currentTrack as any)?.artist &&
-      typeof (currentTrack as any).artist === "string"
-        ? (currentTrack as any).artist
-        : "") ||
-      (Array.isArray(currentTrack?.artistList) &&
-      currentTrack.artistList.length > 0
-        ? currentTrack.artistList
-            .map((a: any) => (typeof a === "string" ? a : a?.name))
-            .filter(Boolean)
-            .join(", ")
-        : "") ||
-      "";
+    const artistName = trackArtistNames(currentTrack);
 
     const positionMs = usePlayerStore.getState().positionMs;
     const positionAt = Date.now();
@@ -245,6 +254,10 @@ export function useOverlaySync() {
       durationMs,
       volume,
       isLiked,
+      lyrics: overlayLyrics,
+      mascot,
+      accent,
+      openMainOnDoubleClick,
     };
 
     sentPositionRef.current = {
@@ -264,5 +277,9 @@ export function useOverlaySync() {
     effectiveCover,
     isLiked,
     seekTick,
+    overlayLyrics,
+    mascot,
+    accent,
+    openMainOnDoubleClick,
   ]);
 }

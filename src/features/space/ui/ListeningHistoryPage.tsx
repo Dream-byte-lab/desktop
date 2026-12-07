@@ -107,6 +107,8 @@ export default function ListeningHistoryPage() {
   const hasMore = state.status === "ready" && state.hasMore;
   const loadingMore = state.status === "ready" && state.loadingMore;
   const loadMore = state.status === "ready" ? state.loadMore : () => undefined;
+  const loadMoreRef = useRef(loadMore);
+  loadMoreRef.current = loadMore;
 
   // Continue on scroll when the sentinel approaches; the button
   // below remains the always-available path (and the only one
@@ -117,13 +119,13 @@ export default function ListeningHistoryPage() {
     if (!node || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) loadMore();
+        if (entries.some((e) => e.isIntersecting)) loadMoreRef.current();
       },
       { rootMargin: "600px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, loadMore]);
+  }, [hasMore, loadingMore]);
 
   return (
     <div className="flex w-full flex-col gap-[24px]">

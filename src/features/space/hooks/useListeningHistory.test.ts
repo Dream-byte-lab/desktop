@@ -58,6 +58,7 @@ function serverItem(id: string, atMs: number): PlaybackHistoryItem {
     skipped: false,
     loopCount: 0,
     hasSeekBackward: false,
+    context: null,
     listenedAt: new Date(atMs).toISOString(),
   };
 }

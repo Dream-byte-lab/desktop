@@ -7,7 +7,7 @@ import {
 } from "../../ui/TrackSearch";
 import { TrackSortMenu, useTrackSort } from "../../ui/TrackSort";
 import { useTranslation } from "@/languages";
-import { HERO_GLASS_CLASS, ListPanel } from "@/shared/ui";
+import { HERO_GLASS_CLASS, ListPanel, overlayScrollbar } from "@/shared/ui";
 import { useLocalImport } from "../hooks/useLocalImport";
 import { useLocalTracks } from "../hooks/useLocalTracks";
 import LocalTrackList from "./LocalTrackList";
@@ -59,9 +59,10 @@ export default function LocalTracksPage() {
       <div
         ref={scrollRef}
         data-no-window-drag
+        {...overlayScrollbar(tracks.length)}
         className="relative z-10 box-border flex h-full w-full min-h-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pt-(--page-inset-top) pb-(--page-inset-bottom)"
       >
-        <div className="shrink-0 pl-[16px] pr-[12px] pt-[8px]">
+        <div className="shrink-0 px-[24px] pt-[16px]">
           <LocalTracksHero
             tracks={tracks}
             importing={importing}

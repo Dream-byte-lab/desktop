@@ -18,14 +18,31 @@ export {
   compareLyricsCandidates,
   isBetterLyricsCandidate,
   isWordLevelSync,
+  lyricsTtlMs,
   type CachedLyricsItem,
 } from "./store/lyricsCache";
+export {
+  readHeldLyrics,
+  storeLyrics,
+  needsServerCheck,
+  conditionalEtag,
+  markLyricsChecked,
+  markLyricsStale,
+  markAllLyricsStale,
+  hasStoredLyrics,
+  removeStoredLyrics,
+  type HeldLyrics,
+} from "./store/lyricsLibrary";
 export {
   useLyricsAnimator,
   type LyricsWord,
   type SyncedLine,
 } from "./hooks/useLyricsAnimator";
-export { LyricsProviderIsland } from "./ui/LyricsProviderIsland";
+export {
+  LyricsProviderIsland,
+  useOffsetControlVisible,
+} from "./ui/LyricsProviderIsland";
+export { LyricsNotchControls } from "./ui/LyricsNotchControls";
 export {
   fetchLrclibCandidate,
   shouldAttemptLrclibFallback,
@@ -41,3 +58,4 @@ export {
   type EdgesListener,
 } from "./canvas/lyricsCanvasRenderer";
 export type { LyricsDisplayOptions } from "./canvas/types";
+export { LyricsReportMenu } from "./ui/LyricsReportMenu";

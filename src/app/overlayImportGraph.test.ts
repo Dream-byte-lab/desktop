@@ -53,6 +53,10 @@ describe("overlay window bundle", () => {
   });
 
   it("stays small", () => {
-    expect(graph.length).toBeLessThanOrEqual(60);
+    // 61, one over upstream's 60: the fork syncs the chosen accent
+    // into the overlay window (OverlayApp calls useAccentSync),
+    // which pulls the accent store chain into this graph. Upstream's
+    // overlay does not sync accent, so their graph stays at 60.
+    expect(graph.length).toBeLessThanOrEqual(61);
   });
 });

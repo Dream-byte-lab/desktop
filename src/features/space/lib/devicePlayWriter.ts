@@ -6,9 +6,10 @@
 // is listed in the slice report's SEAMS OWED, because the engine
 // file belongs to another fence. Nothing here imports the player
 // engine; the payload type is the shared recording contract, the
-// same shape both reports are built from.
+// same shape both reports are built from. The contract carries no
+// track snapshot (the api reads metadata by id itself), so the
+// stored record keeps the minimal fallback track.
 
-import { toClientTrack } from "@/shared/api";
 import type { RecordPlaybackEventRequest } from "@/shared/contracts/history";
 import type { CachedPlayEventRecord } from "@/shared/storage/linerDb";
 import type { Track } from "@/shared/types";
@@ -40,9 +41,7 @@ export function devicePlayEventFromPayload(
 ): CachedPlayEventRecord | null {
   if (!payload.trackId) return null;
   sequence += 1;
-  const track = payload.trackSnapshot
-    ? toClientTrack(payload.trackSnapshot)
-    : fallbackTrack(payload);
+  const track = fallbackTrack(payload);
   return {
     id: `${listenedAtMs.toString(36)}-${sequence.toString(36)}-${payload.trackId}`,
     trackId: payload.trackId,

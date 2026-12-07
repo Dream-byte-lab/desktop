@@ -51,6 +51,86 @@ describe("withOpenCors", () => {
   });
 });
 
+describe("withOpenCors on an edge refusal", () => {
+  it("answers a credentialed call with its own origin so the app can read the challenge", () => {
+    const { responseHeaders } = withOpenCors(
+      { "cf-mitigated": ["challenge"], "access-control-allow-origin": ["*"] },
+      "GET",
+      true,
+      "http://localhost:5173",
+    );
+    expect(responseHeaders["access-control-allow-origin"]).toEqual([
+      "http://localhost:5173",
+    ]);
+    expect(responseHeaders["access-control-allow-credentials"]).toEqual([
+      "true",
+    ]);
+    expect(responseHeaders["access-control-expose-headers"]![0]).toContain(
+      "cf-mitigated",
+    );
+    expect(responseHeaders["cf-mitigated"]).toEqual(["challenge"]);
+  });
+
+  it("fixes a public answer's wildcard for the app's credentialed call and keeps its exposed headers", () => {
+    const { responseHeaders } = withOpenCors(
+      {
+        "access-control-allow-origin": ["*"],
+        "access-control-allow-credentials": ["true"],
+        "access-control-expose-headers": ["x-request-id, etag"],
+      },
+      "GET",
+      true,
+      "http://localhost:5173",
+    );
+    expect(responseHeaders["access-control-allow-origin"]).toEqual([
+      "http://localhost:5173",
+    ]);
+    const exposed = responseHeaders["access-control-expose-headers"]![0];
+    expect(exposed).toContain("etag");
+    expect(exposed).toContain("cf-mitigated");
+  });
+
+  it("answers a preflight for the app's origin when the api grants no credentials", () => {
+    const { responseHeaders, statusLine } = withOpenCors(
+      {
+        "access-control-allow-origin": ["http://localhost:5173"],
+        "access-control-allow-headers": ["authorization,x-liner-signature"],
+      },
+      "OPTIONS",
+      true,
+      "http://localhost:5173",
+    );
+    expect(responseHeaders["access-control-allow-origin"]).toEqual([
+      "http://localhost:5173",
+    ]);
+    expect(responseHeaders["access-control-allow-credentials"]).toEqual([
+      "true",
+    ]);
+    expect(responseHeaders["access-control-allow-headers"]).toEqual([
+      "authorization,x-liner-signature",
+    ]);
+    expect(statusLine).toBe("HTTP/1.1 200 OK");
+  });
+
+  it("lists the app's own headers on a preflight the edge refused", () => {
+    const { responseHeaders } = withOpenCors(
+      { "content-type": ["text/html"] },
+      "OPTIONS",
+      true,
+      "file://",
+    );
+    expect(responseHeaders["access-control-allow-origin"]).toEqual(["file://"]);
+    expect(responseHeaders["access-control-allow-headers"]![0]).toContain(
+      "authorization",
+    );
+  });
+
+  it("opens cors as before without an origin", () => {
+    const { responseHeaders } = withOpenCors({}, "GET", true);
+    expect(responseHeaders["access-control-allow-origin"]).toEqual(["*"]);
+  });
+});
+
 describe("keepsOwnCors", () => {
   it("keeps cors only for liner hosts and the dev loopback", () => {
     expect(keepsOwnCors("https://api.tryliner.fun/v1/auth/login")).toBe(true);

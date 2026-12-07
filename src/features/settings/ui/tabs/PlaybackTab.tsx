@@ -1,14 +1,22 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "@/languages";
-import { usePlayerStore } from "@/features/player";
+import {
+  listAudioOutputDevices,
+  supportsAudioOutputSelection,
+  SYSTEM_DEFAULT_DEVICE_ID,
+  usePlayerStore,
+  type AudioOutputSnapshot,
+} from "@/features/player";
 import { useLyricsStore } from "@/features/lyrics";
-import { ToggleSwitch } from "@/shared/ui";
+import { MenuSelect, ToggleSwitch } from "@/shared/ui";
 import { SettingRow, SettingSection, SegmentedControl } from "../controls";
 import { LyricsDisplaySetting } from "./LyricsDisplaySetting";
 
 export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
   const { t } = useTranslation();
   const [mounted, setMounted] = useState(false);
+  const [outputSnapshot, setOutputSnapshot] =
+    useState<AudioOutputSnapshot | null>(null);
   const autoplaySimilar = usePlayerStore((state) => state.autoplaySimilar);
   const setAutoplaySimilar = usePlayerStore(
     (state) => state.setAutoplaySimilar,
@@ -31,6 +39,12 @@ export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
   const setLrclibFallbackEnabled = useLyricsStore(
     (state) => state.setLrclibFallbackEnabled,
   );
+  const audioOutputDeviceId = usePlayerStore(
+    (state) => state.audioOutputDeviceId,
+  );
+  const setAudioOutputDeviceId = usePlayerStore(
+    (state) => state.setAudioOutputDeviceId,
+  );
   const pauseOnDeviceChange = usePlayerStore(
     (state) => state.pauseOnDeviceChange,
   );
@@ -51,10 +65,50 @@ export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
   const setCrossfadeSeconds = usePlayerStore(
     (state) => state.setCrossfadeSeconds,
   );
+  const canSelectOutput = mounted && supportsAudioOutputSelection();
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (!supportsAudioOutputSelection()) return;
+    let alive = true;
+    const refresh = () => {
+      void listAudioOutputDevices().then((snapshot) => {
+        if (alive) setOutputSnapshot(snapshot);
+      });
+    };
+    refresh();
+    navigator.mediaDevices?.addEventListener("devicechange", refresh);
+    return () => {
+      alive = false;
+      navigator.mediaDevices?.removeEventListener("devicechange", refresh);
+    };
+  }, []);
+
+  const outputOptions = useMemo(() => {
+    const defaultLabel = outputSnapshot?.defaultDeviceLabel
+      ? `${t("settings.audio.output_device.system_default")} (${outputSnapshot.defaultDeviceLabel})`
+      : t("settings.audio.output_device.system_default");
+    return [
+      { value: SYSTEM_DEFAULT_DEVICE_ID, label: defaultLabel },
+      ...(outputSnapshot?.devices ?? []).map((device) => ({
+        value: device.deviceId,
+        label: device.label,
+      })),
+    ];
+  }, [outputSnapshot, t]);
+
+  const effectiveOutputDeviceId = useMemo(() => {
+    if (audioOutputDeviceId === SYSTEM_DEFAULT_DEVICE_ID) {
+      return SYSTEM_DEFAULT_DEVICE_ID;
+    }
+    const exists = outputOptions.some(
+      (opt) => opt.value === audioOutputDeviceId,
+    );
+    return exists ? audioOutputDeviceId : SYSTEM_DEFAULT_DEVICE_ID;
+  }, [audioOutputDeviceId, outputOptions]);
 
   return (
     <SettingSection>
@@ -88,6 +142,10 @@ export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
                 {
                   value: "play",
                   label: t("settings.track_double_click.play"),
+                },
+                {
+                  value: "next",
+                  label: t("common.play_next"),
                 },
                 {
                   value: "queue",
@@ -130,6 +188,25 @@ export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
           )
         }
       />
+
+      {canSelectOutput ? (
+        <SettingRow
+          title={t("settings.audio.output_device.title")}
+          description={t("settings.audio.output_device.description")}
+          titleKey="settings.audio.output_device.title"
+          descKey="settings.audio.output_device.description"
+          searchQuery={searchQuery}
+          control={
+            <MenuSelect
+              options={outputOptions}
+              value={effectiveOutputDeviceId}
+              onChange={setAudioOutputDeviceId}
+              className="min-w-[180px] max-w-[260px]"
+              aria-label={t("settings.audio.output_device.title")}
+            />
+          }
+        />
+      ) : null}
 
       <SettingRow
         title={

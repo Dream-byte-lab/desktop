@@ -17,6 +17,11 @@ export {
   OFFLINE_UNAVAILABLE_MESSAGE,
 } from "./store/offlineModeStore";
 export type { OfflineSource } from "./store/offlineModeStore";
+export {
+  noteYoutubeTrouble,
+  initOfflineMode as initConnectivity,
+  retryConnection,
+} from "./engine/offlineController";
 export type {
   ConnectionIssue,
   ConnectionVerdict,

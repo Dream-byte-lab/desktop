@@ -60,17 +60,17 @@ export function SidebarSettingsButton({
         aria-pressed={settingsOpen}
         onClick={toggleSettings}
         className={cn(
-          "group relative inline-flex h-[38px] w-[38px] items-center justify-center rounded-full border-0 p-0 cursor-pointer active:scale-[0.96] transition-all duration-150 motion-reduce:transition-none",
-          settingsOpen ? "bg-accent-primary/15" : "hover:bg-fill",
+          "group relative inline-flex h-[36px] w-[44px] items-center justify-center rounded-[9px] border-0 p-0 cursor-pointer active:scale-[0.96] transition-[background-color,transform] duration-150",
+          settingsOpen
+            ? "bg-white/[0.10]"
+            : "bg-transparent hover:bg-white/[0.06]",
         )}
       >
         <Icon
           size={26}
           className={cn(
-            "relative z-10 transition-opacity duration-150 ease-out",
-            settingsOpen
-              ? "text-accent-primary opacity-100"
-              : "text-text-primary opacity-55 group-hover:opacity-90",
+            "relative z-10 text-text-primary transition-opacity duration-150 ease-out",
+            settingsOpen ? "opacity-100" : "opacity-65 group-hover:opacity-95",
           )}
         />
       </button>

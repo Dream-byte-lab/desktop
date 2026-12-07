@@ -70,7 +70,7 @@ function canonicalTrack(
     id,
     title: track.title,
     artists: track.artists.map((name, index) => ({
-      id: track.artistIds?.[index] ?? "unknown",
+      id: track.artistIds?.[index] ?? null,
       name,
     })),
     ...(track.album
@@ -153,6 +153,11 @@ async function matchPlaylist(
       const outcome = await findCatalogMatch(track, options.signal).catch(
         (error: unknown) => {
           if (options.signal?.aborted) throw error;
+          console.warn("[import] catalog lookup failed", {
+            title: track.title,
+            artists: track.artists,
+            error,
+          });
           return {
             status: "pending" as const,
             reason: "catalog_lookup_failed" as const,

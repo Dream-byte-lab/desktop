@@ -9,6 +9,19 @@ interface OverlaySettingsState extends OverlaySettings {
   setShortcut: (shortcut: string) => void;
   setAutoShowOnMinimize: (autoShowOnMinimize: boolean) => void;
   setAlwaysOnTop: (alwaysOnTop: boolean) => void;
+  /** the pixel mascot easter egg on the overlay's lyrics tray (off until switched on) */
+  mascot: boolean;
+  /** its switch shows in the overlay settings once found (five clicks on the overlay tab) */
+  mascotUnlocked: boolean;
+  setMascot: (mascot: boolean) => void;
+  setAutoShowOnBlur: (autoShowOnBlur: boolean) => void;
+  setRememberPosition: (rememberPosition: boolean) => void;
+  /** the lyrics tray under the overlay card (the overlay page gets it with the player state) */
+  showLyrics: boolean;
+  setShowLyrics: (showLyrics: boolean) => void;
+  openMainOnDoubleClick: boolean;
+  setOpenMainOnDoubleClick: (openMainOnDoubleClick: boolean) => void;
+  unlockMascot: () => void;
 }
 
 const DEFAULT_SETTINGS: OverlaySettings = {
@@ -17,6 +30,8 @@ const DEFAULT_SETTINGS: OverlaySettings = {
   shortcut: "Alt+Shift+O",
   autoShowOnMinimize: true,
   alwaysOnTop: true,
+  autoShowOnBlur: false,
+  rememberPosition: false,
 };
 
 function notifyElectron(patch: Partial<OverlaySettings>) {
@@ -54,6 +69,24 @@ export const useOverlaySettingsStore = create<OverlaySettingsState>()(
         set({ alwaysOnTop });
         notifyElectron({ alwaysOnTop });
       },
+      // the overlay page gets it with the player state (useOverlaySync), not through electron
+      setAutoShowOnBlur: (autoShowOnBlur) => {
+        set({ autoShowOnBlur });
+        notifyElectron({ autoShowOnBlur });
+      },
+      setRememberPosition: (rememberPosition) => {
+        set({ rememberPosition });
+        notifyElectron({ rememberPosition });
+      },
+      showLyrics: true,
+      setShowLyrics: (showLyrics) => set({ showLyrics }),
+      openMainOnDoubleClick: true,
+      setOpenMainOnDoubleClick: (openMainOnDoubleClick) =>
+        set({ openMainOnDoubleClick }),
+      mascot: false,
+      mascotUnlocked: false,
+      setMascot: (mascot) => set({ mascot }),
+      unlockMascot: () => set({ mascotUnlocked: true }),
     }),
     {
       name: "liner_overlay_settings_v1",

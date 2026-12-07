@@ -7,6 +7,7 @@ import {
 import { prefetchCollection } from "@/features/collection/hooks/useCollection";
 import ScrollableRow from "@/shared/ui/ScrollableRow";
 import { playerEngine } from "@/features/player";
+import { runTrackDoubleClick } from "@/features/player/engine/doubleClickTrack";
 import { useSongMenuItems } from "@/features/player/hooks/useSongMenuItems";
 import { usePlayerStore } from "@/features/player/store/playerStore";
 import { useToast } from "@/shared/ui";
@@ -22,7 +23,6 @@ import SectionHeading from "./SectionHeading";
 export interface PopularTracksSectionProps {
   title: string;
   subtitle?: string;
-  icon?: React.ReactNode;
   badge?: React.ReactNode;
   items: PopularItem[];
   showRanks?: boolean;
@@ -88,23 +88,20 @@ function TrackCard({
   }, [item.item]);
 
   const handleDoubleClick = useCallback(() => {
-    if (trackDoubleClickBehavior === "queue") {
-      playerEngine.addToQueue({
+    runTrackDoubleClick(
+      trackDoubleClickBehavior,
+      {
         id: item.item.id,
         title: item.item.title,
         artists: item.item.artists,
         coverUrl: item.item.coverUrl,
         durationMs: item.item.durationMs,
         playCount: item.item.playCount ?? 0,
-      });
-      toast(t("common.added_to_queue"), "checkmark", {
-        description: item.item.artists
-          ? `${item.item.title} — ${item.item.artists}`
-          : item.item.title,
-      });
-    } else {
-      handlePlay();
-    }
+      },
+      handlePlay,
+      toast,
+      t,
+    );
   }, [trackDoubleClickBehavior, item.item, handlePlay, toast, t]);
 
   const handleClick = (e: React.MouseEvent) => {
@@ -422,7 +419,6 @@ function PopularItemCard({
 function PopularTracksSection({
   title,
   subtitle,
-  icon,
   badge,
   items,
   showRanks = false,
@@ -434,13 +430,12 @@ function PopularTracksSection({
       <SectionHeading
         title={title}
         subtitle={subtitle}
-        icon={icon}
         badge={badge}
         marginTop={headingMarginTop}
       />
 
       <ScrollableRow
-        className={`flex gap-[28px] pl-3 pr-3 mt-[12px] overflow-x-auto pb-[2px] ${rowClassName}`}
+        className={`flex gap-[28px] px-[24px] mt-[12px] overflow-x-auto pb-[2px] ${rowClassName}`}
       >
         {items.map((item, index) => (
           <PopularItemCard

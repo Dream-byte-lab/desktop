@@ -37,11 +37,16 @@ export async function probeNetwork(): Promise<NetProbeResult> {
   ]);
   const cloudflareOk = okStatus(cloudflare, 200);
   const traceBody = "body" in cloudflare ? cloudflare.body : "";
+  const failure = youtubeFailureOf(youtube);
   return {
     internet: okStatus(google, 204) || cloudflareOk,
+    cloudflare: cloudflareOk,
+    api: null,
     youtube: okStatus(youtube, 204),
-    youtubeFailure: youtubeFailureOf(youtube),
+    youtubeFailure:
+      failure === null ? null : failure === "timeout" ? "timeout" : "failed",
     country: cloudflareOk ? (COUNTRY_RE.exec(traceBody)?.[1] ?? null) : null,
+    remoteStatus: null,
   };
 }
 

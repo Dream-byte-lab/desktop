@@ -22,9 +22,15 @@ vi.mock("@/shared/api", () => ({
 const artistsResponse = {
   items: [
     {
+      id: "a1",
+      snapshot: {
+        name: "SZA",
+        cover: { url: "sza.jpg", width: null, height: null },
+      },
       savedAt: "2026-10-20T10:00:00.000Z",
-      artist: { id: "a1", name: "SZA", cover: { url: "sza.jpg" } },
     },
+    // an old row that holds nothing but the id
+    { id: "a2", snapshot: null, savedAt: "2026-10-19T10:00:00.000Z" },
   ],
 };
 
@@ -87,7 +93,11 @@ describe("useExternalItems", () => {
       root.render(<Probe />);
     });
     expect(latest?.isLoading).toBe(false);
-    expect(latest?.data.map((item) => item.title)).toEqual(["SZA"]);
+    expect(latest?.data.map((item) => item.title)).toEqual(["SZA", "a2"]);
+    expect(latest?.data.map((item) => item.imageUrl)).toEqual([
+      "sza.jpg#max",
+      "",
+    ]);
 
     act(() => root.unmount());
     root = createRoot(container);
@@ -99,15 +109,16 @@ describe("useExternalItems", () => {
       root.render(<Probe />);
     });
     expect(latest?.isLoading).toBe(false);
-    expect(latest?.data.map((item) => item.title)).toEqual(["SZA"]);
+    expect(latest?.data.map((item) => item.title)).toEqual(["SZA", "a2"]);
   });
 
   it("hydrates a sparse saved album by its own id, preserving saved fields", async () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
       items: [
         {
+          id: "al1",
+          snapshot: { trackCount: 7 },
           savedAt: "2026-10-21T09:00:00.000Z",
-          album: { id: "al1", trackCount: 7 },
         },
       ],
     } as any);
@@ -143,7 +154,9 @@ describe("useExternalItems", () => {
 
   it("hydrates a sparse saved artist, applying the avatar transform", async () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
-      items: [{ savedAt: "2026-10-22T09:00:00.000Z", artist: { id: "ar1" } }],
+      items: [
+        { id: "ar1", snapshot: null, savedAt: "2026-10-22T09:00:00.000Z" },
+      ],
     } as any);
     vi.mocked(api.getArtist).mockResolvedValue({
       type: "artist",
@@ -175,12 +188,9 @@ describe("useExternalItems", () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
       items: [
         {
+          id: "al9",
+          snapshot: { title: "Complete Album", cover: { url: "complete.jpg" } },
           savedAt: "2026-10-21T09:00:00.000Z",
-          album: {
-            id: "al9",
-            title: "Complete Album",
-            cover: { url: "complete.jpg" },
-          },
         },
       ],
     } as any);
@@ -198,7 +208,9 @@ describe("useExternalItems", () => {
 
   it("never hydrates playlists, even sparse ones", async () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
-      items: [{ savedAt: "2026-10-21T09:00:00.000Z", playlist: { id: "p1" } }],
+      items: [
+        { id: "p1", snapshot: null, savedAt: "2026-10-21T09:00:00.000Z" },
+      ],
     } as any);
 
     await act(async () => {
@@ -216,8 +228,9 @@ describe("useExternalItems", () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
       items: [
         {
+          id: "al1",
+          snapshot: { trackCount: 7 },
           savedAt: "2026-10-21T09:00:00.000Z",
-          album: { id: "al1", trackCount: 7 },
         },
       ],
     } as any);
@@ -232,7 +245,7 @@ describe("useExternalItems", () => {
     expect(latest?.data).toEqual([
       {
         id: "al1",
-        title: undefined,
+        title: "al1",
         subtitle: "7 tracks",
         imageUrl: "",
         kind: "album",
@@ -246,7 +259,9 @@ describe("useExternalItems", () => {
 
   it("discards a lookup whose id does not match the saved entry", async () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
-      items: [{ savedAt: "2026-10-21T09:00:00.000Z", album: { id: "al1" } }],
+      items: [
+        { id: "al1", snapshot: null, savedAt: "2026-10-21T09:00:00.000Z" },
+      ],
     } as any);
     vi.mocked(api.getAlbum).mockResolvedValue({
       type: "album",
@@ -263,13 +278,15 @@ describe("useExternalItems", () => {
     await flush();
 
     expect(api.getAlbum).toHaveBeenCalledTimes(1);
-    expect(latest?.data[0]?.title).toBeUndefined();
+    expect(latest?.data[0]?.title).toBe("al1");
     expect(latest?.data[0]?.imageUrl).toBe("");
   });
 
   it("shows summaries immediately, before hydration resolves", async () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
-      items: [{ savedAt: "2026-10-21T09:00:00.000Z", album: { id: "al1" } }],
+      items: [
+        { id: "al1", snapshot: null, savedAt: "2026-10-21T09:00:00.000Z" },
+      ],
     } as any);
     const pending = deferred<any>();
     vi.mocked(api.getAlbum).mockReturnValue(pending.promise);
@@ -284,7 +301,7 @@ describe("useExternalItems", () => {
     expect(latest?.isLoading).toBe(false);
     expect(latest?.data).toHaveLength(1);
     expect(latest?.data[0]?.id).toBe("al1");
-    expect(latest?.data[0]?.title).toBeUndefined();
+    expect(latest?.data[0]?.title).toBe("al1");
     expect(latest?.data[0]?.href).toBe("/collection?type=album&id=al1");
 
     await act(async () => {
@@ -303,7 +320,9 @@ describe("useExternalItems", () => {
 
   it("drops a stale hydration when the list refresh removes the item", async () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
-      items: [{ savedAt: "2026-10-21T09:00:00.000Z", album: { id: "al1" } }],
+      items: [
+        { id: "al1", snapshot: null, savedAt: "2026-10-21T09:00:00.000Z" },
+      ],
     } as any);
     const pending = deferred<any>();
     vi.mocked(api.getAlbum).mockReturnValue(pending.promise);
@@ -317,12 +336,9 @@ describe("useExternalItems", () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
       items: [
         {
+          id: "al2",
+          snapshot: { title: "Other Album", cover: { url: "other.jpg" } },
           savedAt: "2026-10-23T09:00:00.000Z",
-          album: {
-            id: "al2",
-            title: "Other Album",
-            cover: { url: "other.jpg" },
-          },
         },
       ],
     } as any);
@@ -355,10 +371,22 @@ describe("useExternalItems", () => {
         collectionType === "albums"
           ? {
               items: [
-                { savedAt: "2026-10-21T09:00:00.000Z", album: { id: "al1" } },
+                {
+                  id: "al1",
+                  snapshot: null,
+                  savedAt: "2026-10-21T09:00:00.000Z",
+                },
               ],
             }
-          : artistsResponse,
+          : {
+              items: [
+                {
+                  id: "a1",
+                  snapshot: { name: "SZA", cover: { url: "sza.jpg" } },
+                  savedAt: "2026-10-20T10:00:00.000Z",
+                },
+              ],
+            },
     );
     const pending = deferred<any>();
     vi.mocked(api.getAlbum).mockReturnValue(pending.promise);
@@ -391,7 +419,9 @@ describe("useExternalItems", () => {
 
   it("retains hydration across a library:changed refresh without duplicate calls", async () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
-      items: [{ savedAt: "2026-10-21T09:00:00.000Z", album: { id: "al1" } }],
+      items: [
+        { id: "al1", snapshot: null, savedAt: "2026-10-21T09:00:00.000Z" },
+      ],
     } as any);
     vi.mocked(api.getAlbum).mockResolvedValue({
       type: "album",
@@ -420,7 +450,9 @@ describe("useExternalItems", () => {
 
   it("does not let a stale lookup overwrite a refreshed complete summary", async () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
-      items: [{ savedAt: "2026-10-21T09:00:00.000Z", album: { id: "al1" } }],
+      items: [
+        { id: "al1", snapshot: null, savedAt: "2026-10-21T09:00:00.000Z" },
+      ],
     } as any);
     const pending = deferred<any>();
     vi.mocked(api.getAlbum).mockReturnValue(pending.promise);
@@ -435,12 +467,12 @@ describe("useExternalItems", () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
       items: [
         {
-          savedAt: "2026-10-21T09:00:00.000Z",
-          album: {
-            id: "al1",
+          id: "al1",
+          snapshot: {
             title: "Refreshed Album",
             cover: { url: "refreshed.jpg" },
           },
+          savedAt: "2026-10-21T09:00:00.000Z",
         },
       ],
     } as any);
@@ -467,7 +499,9 @@ describe("useExternalItems", () => {
 
   it("prunes resolved details when the item leaves, so a returning item resolves fresh", async () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
-      items: [{ savedAt: "2026-10-21T09:00:00.000Z", album: { id: "al1" } }],
+      items: [
+        { id: "al1", snapshot: null, savedAt: "2026-10-21T09:00:00.000Z" },
+      ],
     } as any);
     vi.mocked(api.getAlbum).mockResolvedValue({
       type: "album",
@@ -488,12 +522,9 @@ describe("useExternalItems", () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
       items: [
         {
+          id: "al2",
+          snapshot: { title: "Other Album", cover: { url: "other.jpg" } },
           savedAt: "2026-10-23T09:00:00.000Z",
-          album: {
-            id: "al2",
-            title: "Other Album",
-            cover: { url: "other.jpg" },
-          },
         },
       ],
     } as any);
@@ -507,7 +538,9 @@ describe("useExternalItems", () => {
     // details were pruned with it: it must be looked up again rather
     // than silently reusing the previous resolution.
     vi.mocked(api.listSavedCollections).mockResolvedValue({
-      items: [{ savedAt: "2026-10-24T09:00:00.000Z", album: { id: "al1" } }],
+      items: [
+        { id: "al1", snapshot: null, savedAt: "2026-10-24T09:00:00.000Z" },
+      ],
     } as any);
     vi.mocked(api.getAlbum).mockResolvedValue({
       type: "album",
@@ -531,7 +564,9 @@ describe("useExternalItems", () => {
   it("does not leak one account's hydration into another account", async () => {
     (globalThis as any).__testAuthSession = { user: { id: "user-a" } };
     vi.mocked(api.listSavedCollections).mockResolvedValue({
-      items: [{ savedAt: "2026-10-21T09:00:00.000Z", album: { id: "al1" } }],
+      items: [
+        { id: "al1", snapshot: null, savedAt: "2026-10-21T09:00:00.000Z" },
+      ],
     } as any);
     vi.mocked(api.getAlbum).mockResolvedValue({
       type: "album",
@@ -557,7 +592,7 @@ describe("useExternalItems", () => {
       window.dispatchEvent(new Event("auth:changed"));
     });
     expect(api.getAlbum).toHaveBeenCalledTimes(2);
-    expect(latest?.data[0]?.title).toBeUndefined();
+    expect(latest?.data[0]?.title).toBe("al1");
     expect(latest?.data[0]?.imageUrl).toBe("");
 
     await act(async () => {
@@ -578,8 +613,9 @@ describe("useExternalItems", () => {
     const ids = ["al1", "al2", "al3", "al4", "al5", "al6"];
     vi.mocked(api.listSavedCollections).mockResolvedValue({
       items: ids.map((id) => ({
+        id,
+        snapshot: null,
         savedAt: "2026-10-21T09:00:00.000Z",
-        album: { id },
       })),
     } as any);
     let active = 0;

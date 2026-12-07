@@ -1,4 +1,8 @@
 import { BrowserWindow, screen, globalShortcut, app } from "electron";
+import type {
+  OverlayAction,
+  OverlayStatePayload,
+} from "../src/features/overlay/contracts";
 import { confineToApp, handleTrusted, onTrusted } from "./ipc-guard.js";
 import path from "node:path";
 import fs from "node:fs";
@@ -10,7 +14,7 @@ import {
   MEDIA_SHORTCUT_ACTIONS,
   MediaShortcuts,
   REPEATABLE_MEDIA_ACTIONS,
-  createRepeatGate,
+  createHeldKeyFilter,
   mediaActionFromCompositor,
   sanitizeMediaBindings,
   type MediaShortcutAction,
@@ -58,6 +62,9 @@ export interface OverlaySettings {
   volumeHoldRepeats?: boolean;
   autoShowOnMinimize: boolean;
   alwaysOnTop: boolean;
+  autoShowOnBlur?: boolean;
+  rememberPosition?: boolean;
+  customPosition?: { x: number; y: number } | null;
 }
 
 const CYRILLIC_TO_QWERTY: Record<string, string> = {
@@ -134,14 +141,26 @@ function normalizeShortcut(raw: string): string {
   return normalized.join("+");
 }
 
-const WARM_DELAY_MS = 600;
 const REVEAL_FALLBACK_MS = 2_500;
-const LEGACY_READY_FALLBACK_MS = 1_500;
+// the page loaded but never said it is ready (a script failed): show it anyway
+const READY_FALLBACK_MS = 1_500;
 const TRANSITION_READY_WAIT_MS = 1_200;
+// the overlay window: the 48px card with 4px around it, and the lyrics tray below when shown
+const OVERLAY_HEIGHT = 56;
+const LYRICS_TRAY_HEIGHT = 30;
+// how often a pointer drag of the overlay follows the cursor (~120 fps)
+const POINTER_DRAG_INTERVAL_MS = 8;
 const CRASH_WINDOW_MS = 60_000;
 const MAX_CRASHES_PER_WINDOW = 3;
 const PRIME_PAINT_WAIT_MS = 600;
 const PRIME_SETTLE_MS = 50;
+// a hidden overlay is a whole second renderer (~150 MB), so it is not kept warm
+// all the time: it is built when the user heads for minimize (pointer on the
+// window controls) and dropped again if they did not minimize after all.
+// a cold start renders in ~300 ms, so minimizing without that hint still works
+const INTENT_IDLE_MS = 60_000;
+// after the overlay was on screen it stays around a little longer, the user
+// tends to bring it back soon
 const IDLE_DESTROY_MS = 3 * 60_000;
 
 function waitForFrame(win: BrowserWindow, timeoutMs: number): Promise<void> {
@@ -161,7 +180,7 @@ function waitForFrame(win: BrowserWindow, timeoutMs: number): Promise<void> {
 export class OverlayManager {
   private mainWindow: BrowserWindow | null = null;
   private overlayWindow: BrowserWindow | null = null;
-  private latestState: any = null;
+  private latestState: OverlayStatePayload | null = null;
   private preloadPath: string;
   private rendererDist: string;
 
@@ -179,8 +198,15 @@ export class OverlayManager {
   );
   private shortcutStatus: GlobalShortcutStatus = {};
   private volumeHoldRepeats = true;
-  private readonly allowHeldKey = createRepeatGate();
+  private readonly heldKeys = createHeldKeyFilter((action) =>
+    this.dispatchMediaShortcut(action as MediaShortcutAction),
+  );
   private autoShowOnMinimize = true;
+  private autoShowOnBlur = false;
+  private autoOpenedOnBlur = false;
+  private blurTimer: NodeJS.Timeout | null = null;
+  private rememberPosition = false;
+  private customPosition: { x: number; y: number } | null = null;
   private alwaysOnTop = true;
   private wasAutoOpened = false;
   private isAuthenticated = false;
@@ -188,6 +214,8 @@ export class OverlayManager {
   private disposed = false;
 
   private moveAnimationTimer: NodeJS.Timeout | null = null;
+  private pointerDragTimer: NodeJS.Timeout | null = null;
+  private lyricsTrayOpen = false;
   private currentAnimatedX: number | null = null;
   private closeTimeout: NodeJS.Timeout | null = null;
   private compositor: CompositorBridge | null = null;
@@ -198,7 +226,6 @@ export class OverlayManager {
   private readyWaiters: Array<() => void> = [];
   private warmTimer: NodeJS.Timeout | null = null;
   private idleTimer: NodeJS.Timeout | null = null;
-  private mainPresenceAt = Date.now();
   private readyFallbackTimer: NodeJS.Timeout | null = null;
   private revealFallbackTimer: NodeJS.Timeout | null = null;
   private crashTimes: number[] = [];
@@ -206,8 +233,6 @@ export class OverlayManager {
   private primed = false;
   private priming = false;
   private wantVisible = false;
-  private indexPathResolver: (() => string) | null = null;
-  private loadedIndexPath: string | null = null;
 
   constructor(preloadPath: string, rendererDist: string) {
     this.preloadPath = preloadPath;
@@ -234,13 +259,15 @@ export class OverlayManager {
 
   private handleMediaShortcut(action: MediaShortcutAction) {
     if (!this.isAuthenticated) return;
-    if (
-      !this.volumeHoldRepeats &&
-      REPEATABLE_MEDIA_ACTIONS.includes(action) &&
-      !this.allowHeldKey(action, Date.now())
-    ) {
+    if (!this.volumeHoldRepeats && REPEATABLE_MEDIA_ACTIONS.includes(action)) {
+      this.heldKeys(action, Date.now());
       return;
     }
+    this.dispatchMediaShortcut(action);
+  }
+
+  private dispatchMediaShortcut(action: MediaShortcutAction) {
+    if (!this.isAuthenticated) return;
     if (action === "showMainWindow") {
       this.focusMainWindow();
       return;
@@ -292,8 +319,7 @@ export class OverlayManager {
       this.mainWindow.webContents.send("overlay:action", {
         type: "like",
         payload: { fromGlobalShortcut: true },
-        fromGlobalShortcut: true,
-      });
+      } satisfies OverlayAction);
     }
   }
 
@@ -372,6 +398,21 @@ export class OverlayManager {
         if (typeof data.alwaysOnTop === "boolean") {
           this.alwaysOnTop = data.alwaysOnTop;
         }
+        if (typeof data.autoShowOnBlur === "boolean") {
+          this.autoShowOnBlur = data.autoShowOnBlur;
+        }
+        if (typeof data.rememberPosition === "boolean") {
+          this.rememberPosition = data.rememberPosition;
+        }
+        const saved = data.customPosition;
+        if (
+          this.rememberPosition &&
+          saved &&
+          Number.isFinite(saved.x) &&
+          Number.isFinite(saved.y)
+        ) {
+          this.customPosition = { x: saved.x, y: saved.y };
+        }
       }
     } catch (e) {
       console.warn("[overlay] Could not read overlay-settings.json:", e);
@@ -391,6 +432,9 @@ export class OverlayManager {
         volumeHoldRepeats: this.volumeHoldRepeats,
         autoShowOnMinimize: this.autoShowOnMinimize,
         alwaysOnTop: this.alwaysOnTop,
+        autoShowOnBlur: this.autoShowOnBlur,
+        rememberPosition: this.rememberPosition,
+        customPosition: this.customPosition,
       };
       fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8");
     } catch (e) {
@@ -428,18 +472,20 @@ export class OverlayManager {
         this.destroy();
       });
 
-      this.mainWindow.on("focus", () => this.noteMainPresence());
-      this.mainWindow.on("blur", () => {
-        this.mainPresenceAt = Date.now();
+      this.mainWindow.on("focus", () => {
+        this.noteMainPresence();
+        this.cancelBlurShow();
+        if (this.autoOpenedOnBlur) {
+          this.autoOpenedOnBlur = false;
+          this.closeOverlay();
+        }
       });
-
-      this.mainWindow.webContents.on("did-finish-load", () =>
-        this.syncBundle(),
-      );
+      this.mainWindow.on("blur", () => this.scheduleBlurShow());
     }
   }
 
   public destroy() {
+    this.cancelBlurShow();
     this.stopMoveAnimation();
     if (this.closeTimeout) {
       clearTimeout(this.closeTimeout);
@@ -462,6 +508,7 @@ export class OverlayManager {
 
   /** permanent teardown for app quit; unlike destroy() nothing can revive the overlay afterwards */
   public dispose() {
+    this.stopPointerDrag();
     this.disposed = true;
     this.destroy();
     void this.compositor?.dispose();
@@ -625,7 +672,25 @@ export class OverlayManager {
   }
 
   private getTargetHeight(): number {
-    return 56;
+    return OVERLAY_HEIGHT + (this.lyricsTrayOpen ? LYRICS_TRAY_HEIGHT : 0);
+  }
+
+  /**
+   * The page shows its lyrics tray under the card: the window grows down to hold it (the card
+   * stays where it is) before the tray slides out, and shrinks back once it has slid in.
+   */
+  private setLyricsTray(open: boolean) {
+    if (this.lyricsTrayOpen === open) return;
+    this.lyricsTrayOpen = open;
+    const win = this.overlayWindow;
+    if (!win || win.isDestroyed()) return;
+    if (this.compositor) {
+      if (win.isVisible()) void this.placeWithCompositor();
+      return;
+    }
+    const bounds = win.getBounds();
+    const height = this.getTargetHeight();
+    if (bounds.height !== height) win.setBounds({ ...bounds, height });
   }
 
   private getWindowBounds(width = 320, height?: number) {
@@ -642,9 +707,32 @@ export class OverlayManager {
       targetDisplay = screen.getPrimaryDisplay();
     }
 
+    const finalHeight = height ?? this.getTargetHeight();
+    const remembered = this.rememberPosition ? this.customPosition : null;
+    if (remembered) {
+      const display = screen.getDisplayMatching({
+        ...remembered,
+        width,
+        height: finalHeight,
+      });
+      const area = display.workArea;
+      return {
+        x: Math.round(
+          Math.min(Math.max(remembered.x, area.x), area.x + area.width - width),
+        ),
+        y: Math.round(
+          Math.min(
+            Math.max(remembered.y, area.y),
+            area.y + area.height - finalHeight,
+          ),
+        ),
+        width,
+        height: finalHeight,
+      };
+    }
+
     const { workArea } = targetDisplay;
     const padding = 20;
-    const finalHeight = height ?? this.getTargetHeight();
 
     let x: number;
     const y = Math.round(workArea.y + padding);
@@ -670,6 +758,76 @@ export class OverlayManager {
       clearInterval(this.moveAnimationTimer);
       this.moveAnimationTimer = null;
     }
+  }
+
+  /**
+   * Moves the window with the cursor until the page says the button is up. On Windows the page
+   * drags the overlay this way instead of an app-region: a drag region is window frame to the
+   * system, so the wheel and hover over it never reach the page (no scrubbing on scroll).
+   */
+  private startPointerDrag() {
+    const win = this.overlayWindow;
+    if (!win || win.isDestroyed() || this.compositor) return;
+    this.stopPointerDrag();
+    this.stopMoveAnimation();
+    this.currentAnimatedX = null;
+    const start = win.getBounds();
+    const cursor = screen.getCursorScreenPoint();
+    const offsetX = cursor.x - start.x;
+    const offsetY = cursor.y - start.y;
+    this.pointerDragTimer = setInterval(() => {
+      if (win.isDestroyed() || !win.isVisible()) {
+        this.stopPointerDrag();
+        return;
+      }
+      const point = screen.getCursorScreenPoint();
+      const x = point.x - offsetX;
+      const y = point.y - offsetY;
+      const current = win.getBounds();
+      if (current.x === x && current.y === y) return;
+      // the size each time: setPosition across monitors of other scales can resize it (the
+      // height is the target one, the lyrics tray may open or close during a drag)
+      win.setBounds({
+        x,
+        y,
+        width: start.width,
+        height: this.getTargetHeight(),
+      });
+    }, POINTER_DRAG_INTERVAL_MS);
+  }
+
+  private stopPointerDrag() {
+    if (!this.pointerDragTimer) return;
+    clearInterval(this.pointerDragTimer);
+    this.pointerDragTimer = null;
+    this.rememberDraggedPosition();
+  }
+
+  private rememberDraggedPosition() {
+    const win = this.overlayWindow;
+    if (!this.rememberPosition || !win || win.isDestroyed()) return;
+    const { x, y } = win.getBounds();
+    this.customPosition = { x, y };
+    this.savePersistedSettings();
+  }
+
+  private scheduleBlurShow() {
+    this.cancelBlurShow();
+    if (!this.autoShowOnBlur || !this.isAuthenticated || !this.enabled) return;
+    this.blurTimer = setTimeout(() => {
+      this.blurTimer = null;
+      const main = this.mainWindow;
+      if (!main || main.isDestroyed() || main.isFocused()) return;
+      if (main.isMinimized() || !main.isVisible() || this.isOnScreen()) return;
+      this.autoOpenedOnBlur = true;
+      this.showOverlay();
+    }, 150);
+  }
+
+  private cancelBlurShow() {
+    if (!this.blurTimer) return;
+    clearTimeout(this.blurTimer);
+    this.blurTimer = null;
   }
 
   private animateWindowBounds(
@@ -774,60 +932,26 @@ export class OverlayManager {
     this.wasAutoOpened = false;
   }
 
-  public prewarm() {
-    this.ensureWindow();
-  }
-
-  public enablePrewarm() {
+  /** the pointer is on the window controls: build the overlay ahead of a minimize */
+  public warmForMinimize() {
+    if (this.overlayWindow && !this.overlayWindow.isDestroyed()) {
+      // already built: keep it for another minute from this hint on
+      if (!this.isOnScreen()) this.scheduleIdleDestroy(INTENT_IDLE_MS);
+      return;
+    }
     this.scheduleWarm();
   }
 
   public noteMainPresence() {
-    this.mainPresenceAt = Date.now();
-    if (this.overlayWindow && !this.overlayWindow.isDestroyed()) {
-      if (!this.idleTimer && !this.isOnScreen()) this.scheduleIdleDestroy();
-      return;
-    }
-    if (this.warmTimer) {
-      clearTimeout(this.warmTimer);
-      this.warmTimer = null;
-    }
-    this.scheduleWarm(0);
-  }
-
-  private isMainFocused(): boolean {
-    return Boolean(
-      this.mainWindow &&
-      !this.mainWindow.isDestroyed() &&
-      this.mainWindow.isFocused(),
-    );
-  }
-
-  public setIndexPathResolver(resolve: () => string) {
-    this.indexPathResolver = resolve;
-  }
-
-  private currentIndexPath(): string {
-    return (
-      this.indexPathResolver?.() ?? path.join(this.rendererDist, "index.html")
-    );
-  }
-
-  private syncBundle() {
-    const win = this.overlayWindow;
-    if (!win || win.isDestroyed() || process.env.VITE_DEV_SERVER_URL) return;
+    // never builds the overlay, only makes sure a hidden one is not left behind
     if (
-      this.loadedIndexPath === this.currentIndexPath() ||
-      win.isVisible() ||
-      this.pendingShow
-    )
-      return;
-    this.overlayWindow = null;
-    this.resetContentReady();
-    try {
-      win.destroy();
-    } catch {}
-    this.scheduleWarm();
+      this.overlayWindow &&
+      !this.overlayWindow.isDestroyed() &&
+      !this.idleTimer &&
+      !this.isOnScreen()
+    ) {
+      this.scheduleIdleDestroy();
+    }
   }
 
   public isReadyForTransition(): boolean {
@@ -963,7 +1087,7 @@ export class OverlayManager {
       : null;
   }
 
-  private scheduleWarm(delayMs = WARM_DELAY_MS) {
+  private scheduleWarm(delayMs = 0) {
     if (
       this.disposed ||
       this.compositor ||
@@ -977,7 +1101,7 @@ export class OverlayManager {
     this.warmTimer = setTimeout(() => {
       this.warmTimer = null;
       if (!this.autoShowOnMinimize) return;
-      if (this.ensureWindow()) this.scheduleIdleDestroy();
+      if (this.ensureWindow()) this.scheduleIdleDestroy(INTENT_IDLE_MS);
     }, delayMs);
   }
 
@@ -1006,19 +1130,8 @@ export class OverlayManager {
       if (!win || win.isDestroyed() || this.wantVisible || this.pendingShow)
         return;
       if (this.priming) {
-        this.scheduleIdleDestroy();
+        this.scheduleIdleDestroy(delayMs);
         return;
-      }
-      if (this.autoShowOnMinimize) {
-        if (this.isMainFocused()) {
-          this.scheduleIdleDestroy();
-          return;
-        }
-        const remaining = IDLE_DESTROY_MS - (Date.now() - this.mainPresenceAt);
-        if (remaining > 0) {
-          this.scheduleIdleDestroy(remaining);
-          return;
-        }
       }
       this.overlayWindow = null;
       this.resetContentReady();
@@ -1100,8 +1213,8 @@ export class OverlayManager {
       this.clearLifecycleTimers();
       return;
     }
+    // rebuilt on demand: the next show or minimize intent creates a fresh one
     if (this.pendingShow) this.showOverlay();
-    else this.scheduleWarm();
   }
 
   public toggleOverlay(): boolean {
@@ -1126,7 +1239,9 @@ export class OverlayManager {
   }
 
   public closeOverlay() {
+    this.stopPointerDrag();
     this.wasAutoOpened = false;
+    this.autoOpenedOnBlur = false;
     this.pendingShow = false;
     this.wantVisible = false;
     if (this.revealFallbackTimer) {
@@ -1207,18 +1322,15 @@ export class OverlayManager {
   }
 
   private refreshAuth() {
-    const was = this.isAuthenticated;
     this.isAuthenticated =
       this.rendererAuthenticated || Boolean(this.authSource?.());
-    if (!this.isAuthenticated) {
-      this.closeOverlay();
-    } else if (!was) {
-      this.scheduleWarm();
-    }
+    if (!this.isAuthenticated) this.closeOverlay();
   }
 
   private createOverlayWindow() {
     if (this.disposed || !this.isAuthenticated || !this.enabled) return;
+    // a fresh page starts without its lyrics tray and asks for it again
+    this.lyricsTrayOpen = false;
     const bounds = this.getWindowBounds();
 
     this.overlayWindow = new BrowserWindow({
@@ -1239,8 +1351,8 @@ export class OverlayManager {
         preload: this.preloadPath,
         nodeIntegration: false,
         contextIsolation: true,
-        sandbox: false,
-        devTools: true,
+        sandbox: true,
+        devTools: !app.isPackaged,
         backgroundThrottling: false,
       },
     });
@@ -1257,15 +1369,15 @@ export class OverlayManager {
       this.readyFallbackTimer = setTimeout(() => {
         this.readyFallbackTimer = null;
         if (this.overlayWindow === win) this.markContentReady();
-      }, LEGACY_READY_FALLBACK_MS);
+      }, READY_FALLBACK_MS);
     });
 
     if (process.env.VITE_DEV_SERVER_URL) {
-      this.loadedIndexPath = null;
       void win.loadURL(`${process.env.VITE_DEV_SERVER_URL}#/overlay`);
     } else {
-      this.loadedIndexPath = this.currentIndexPath();
-      void win.loadFile(this.loadedIndexPath, { hash: "/overlay" });
+      void win.loadFile(path.join(this.rendererDist, "index.html"), {
+        hash: "/overlay",
+      });
     }
 
     this.overlayWindow.webContents.on("did-finish-load", () => {
@@ -1304,8 +1416,8 @@ export class OverlayManager {
       }
     });
 
-    onTrusted("overlay:update-state", (_event, state: any) => {
-      if (!this.isAuthenticated) return;
+    onTrusted("overlay:update-state", (_event, state: OverlayStatePayload) => {
+      if (!this.isAuthenticated || !state || typeof state !== "object") return;
       this.latestState = state;
       if (this.hasNothingToShow()) {
         if (this.pendingShow || this.isOnScreen()) this.closeOverlay();
@@ -1317,7 +1429,25 @@ export class OverlayManager {
       }
     });
 
-    onTrusted("overlay:send-action", (_event, action: any) => {
+    onTrusted("overlay:send-action", (event, action: OverlayAction) => {
+      if (!action || typeof action.type !== "string") return;
+      if (
+        action.type === "dragStart" ||
+        action.type === "dragEnd" ||
+        action.type === "lyricsTray"
+      ) {
+        // only the overlay page moves or resizes the overlay window
+        if (
+          !this.overlayWindow ||
+          this.overlayWindow.isDestroyed() ||
+          event.sender !== this.overlayWindow.webContents
+        )
+          return;
+        if (action.type === "dragStart") this.startPointerDrag();
+        else if (action.type === "dragEnd") this.stopPointerDrag();
+        else this.setLyricsTray(Boolean(action.payload?.open));
+        return;
+      }
       if (action.type === "closeOverlay") {
         this.closeOverlay();
         return;
@@ -1331,9 +1461,12 @@ export class OverlayManager {
       }
     });
 
+    // with whether the window is on screen: a reveal that did not wait for the page (a slow
+    // first load under the minimize transition) sends overlay:visibility before the page
+    // listens, and without this the page would think it is hidden and never tick
     handleTrusted("overlay:get-initial-state", () => {
-      if (!this.isAuthenticated) return null;
-      return this.latestState;
+      if (!this.isAuthenticated || !this.latestState) return null;
+      return { ...this.latestState, visible: this.isOnScreen() };
     });
 
     handleTrusted("overlay:toggle", () => {
@@ -1371,7 +1504,6 @@ export class OverlayManager {
             this.unregisterShortcut();
           } else {
             this.registerShortcut();
-            this.scheduleWarm();
           }
         }
 
@@ -1383,6 +1515,7 @@ export class OverlayManager {
         ) {
           const changed = this.position !== settings.position;
           this.position = settings.position;
+          if (changed) this.customPosition = null;
           if (
             changed &&
             this.overlayWindow &&
@@ -1442,12 +1575,15 @@ export class OverlayManager {
 
         if (typeof settings.autoShowOnMinimize === "boolean") {
           this.autoShowOnMinimize = settings.autoShowOnMinimize;
-          if (this.autoShowOnMinimize) {
-            this.scheduleWarm();
-            if (!this.isOnScreen()) this.scheduleIdleDestroy();
-          } else if (!this.isOnScreen()) {
-            this.scheduleIdleDestroy();
-          }
+          if (!this.isOnScreen()) this.scheduleIdleDestroy();
+        }
+        if (typeof settings.autoShowOnBlur === "boolean") {
+          this.autoShowOnBlur = settings.autoShowOnBlur;
+          if (!this.autoShowOnBlur) this.cancelBlurShow();
+        }
+        if (typeof settings.rememberPosition === "boolean") {
+          this.rememberPosition = settings.rememberPosition;
+          if (!this.rememberPosition) this.customPosition = null;
         }
 
         if (typeof settings.alwaysOnTop === "boolean") {

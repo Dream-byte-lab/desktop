@@ -67,12 +67,14 @@ function mockPlaylistApi() {
       isPublic: false,
     } as Awaited<ReturnType<typeof api.createPlaylist>>;
   });
-  vi.spyOn(api, "addPlaylistTrackSnapshots").mockImplementation(
-    async (_id: string, tracks: unknown[]) => ({
-      items: [],
-      added: tracks.length,
-      rejected: 0,
-    }),
+  vi.spyOn(api, "addPlaylistTracks").mockImplementation(
+    async (_id: string, trackIds: string[]) =>
+      ({
+        added: trackIds.length,
+        duplicates: 0,
+        rejected: 0,
+        overLimit: 0,
+      }) as Awaited<ReturnType<typeof api.addPlaylistTracks>>,
   );
 }
 
@@ -121,7 +123,7 @@ describe("imports saving into the one playlist", () => {
   it("collects the failures of two different imports into the same single playlist", async () => {
     mockPlaylistApi();
     // Import B has one song the library refuses to save at all.
-    vi.spyOn(api, "addPlaylistTrackSnapshots").mockRejectedValue(
+    vi.spyOn(api, "addPlaylistTracks").mockRejectedValue(
       new ApiError(500, "Server Error"),
     );
     vi.spyOn(api, "addPlaylistTrack").mockImplementation(

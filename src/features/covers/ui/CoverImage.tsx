@@ -6,10 +6,13 @@ import {
   useRenderedCoverSrc,
 } from "../lib/coverArt";
 import { prepareCoverFallback } from "../lib/coverSigner";
+import { loadCoverLocally } from "../lib/coverLocal";
 
 type CoverImageProps = Omit<ImageProps, "src" | "onError"> & {
   src: string;
 };
+
+const RETRY_DELAYS_MS = [1000, 5000, 20000];
 
 // cover art renderer with automatic proxy fallback on direct cdn failure and self-healing retries
 export default function CoverImage({
@@ -57,19 +60,39 @@ export default function CoverImage({
       return;
     }
 
-    void prepareCoverFallback(src).then((resolved) => {
-      if (resolved && resolved !== src) {
-        setLocalFallback(resolved);
+    // Some YouTube videos lack maxresdefault/sddefault and return 404; downgrade to hqdefault
+    if (/\/(?:maxresdefault|sddefault)\.jpg(?:\?|$)/i.test(effectiveSrc)) {
+      const hqUrl = effectiveSrc.replace(
+        /\/(?:maxresdefault|sddefault)\.jpg(\?|$)/i,
+        "/hqdefault.jpg$1",
+      );
+      if (hqUrl !== effectiveSrc && hqUrl !== localFallback) {
+        setLocalFallback(hqUrl);
         return;
       }
-      // If direct CDN had a transient network abort (e.g. during rapid skipping),
-      // retry up to 2 times after brief debounce
-      if (retryCount < 2) {
-        if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = setTimeout(() => {
-          setRetryCount((prev) => prev + 1);
-        }, 250);
+    }
+
+    const retryLater = (restart: boolean) => {
+      if (retryCount >= RETRY_DELAYS_MS.length) return;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = setTimeout(() => {
+        if (restart) setLocalFallback(src);
+        setRetryCount((prev) => prev + 1);
+      }, RETRY_DELAYS_MS[retryCount]);
+    };
+
+    const failedLocally = effectiveSrc.startsWith("data:");
+    void prepareCoverFallback(src).then(async (proxy) => {
+      if (proxy && proxy !== effectiveSrc && !failedLocally) {
+        setLocalFallback(proxy);
+        return;
       }
+      const data = failedLocally ? undefined : await loadCoverLocally(src);
+      if (data) {
+        setLocalFallback(data);
+        return;
+      }
+      retryLater(Boolean(proxy) || failedLocally);
     });
   };
 

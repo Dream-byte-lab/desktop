@@ -6,9 +6,8 @@ import {
   setAuthSession,
   refreshAuthSession,
   runSignOutTasks,
+  type AuthTokens,
   type AuthUser,
-  type PublicUser,
-  type UpdateProfileInput,
 } from "@/shared/api";
 import { playerEngine } from "@/features/player";
 import { queryCache } from "@/shared/cache/queryCache";
@@ -18,6 +17,36 @@ import {
 } from "@/shared/cache/screenCache";
 import { useSearchHistoryStore } from "@/features/search/store/searchHistoryStore";
 import { prefersSignOutWithLiner, signOutYoutube } from "@/shared/youtube";
+import {
+  IS_BETA_MODE,
+  shouldResetSessionForBeta,
+} from "@/shared/config/channel";
+
+const SESSION_CHANNEL_KEY = "liner_auth_session_channel";
+
+function readSessionChannel(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(SESSION_CHANNEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function markSessionChannel(): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (IS_BETA_MODE) localStorage.setItem(SESSION_CHANNEL_KEY, "beta");
+    else localStorage.removeItem(SESSION_CHANNEL_KEY);
+  } catch {}
+}
+
+function clearSessionChannel(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(SESSION_CHANNEL_KEY);
+  } catch {}
+}
 
 export type AuthStatus =
   | "initializing"
@@ -38,8 +67,13 @@ export type AuthState = {
     username: string,
     displayName: string,
   ) => Promise<void>;
-  updateProfile: (patch: UpdateProfileInput) => Promise<PublicUser>;
+  /** merges fields the api just answered into the signed-in user (and the stored session) */
+  patchUser: (patch: Partial<AuthUser>) => void;
+  /** reads `GET /v1/me` again, e.g. after the avatar changed */
+  refreshUser: () => Promise<AuthUser>;
   logout: () => Promise<void>;
+  setUser: (user: AuthUser) => void;
+  acceptTokens: (tokens: AuthTokens) => void;
 };
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -49,6 +83,15 @@ export const useAuthStore = create<AuthState>((set) => ({
     const stored = getAuthSession();
     if (!stored) {
       set({ status: "guest", user: null });
+      return;
+    }
+    if (shouldResetSessionForBeta(readSessionChannel())) {
+      setAuthSession(null);
+      clearSessionChannel();
+      queryCache.clear();
+      clearScreenCache();
+      clearPersistedScreenCache();
+      set({ status: "anonymous", user: null });
       return;
     }
     // Optimistically authenticate if stored user is present
@@ -68,6 +111,15 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: user ?? current?.user ?? stored.user,
       });
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        (err.code === "BETA_REQUIRED" || err.code === "BETA_DISCORD_ONLY")
+      ) {
+        setAuthSession(null);
+        clearSessionChannel();
+        set({ status: "anonymous", user: null });
+        return;
+      }
       if (
         err instanceof ApiError &&
         (err.status === 401 || err.status === 403)
@@ -116,6 +168,10 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   login: async (email, password) => {
     const result = await api.login(email, password);
+    markSessionChannel();
+    queryCache.clear();
+    clearScreenCache();
+    clearPersistedScreenCache();
     set({ status: "authenticated", user: result.user });
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("library:changed"));
@@ -123,21 +179,46 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   register: async (email, password, username, displayName) => {
     const result = await api.register(email, password, username, displayName);
+    markSessionChannel();
+    queryCache.clear();
+    clearScreenCache();
+    clearPersistedScreenCache();
     set({ status: "authenticated", user: result.user });
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("library:changed"));
     }
   },
-  updateProfile: async (patch) => {
-    const updated = await api.updateProfile(patch);
+  patchUser: (patch) => {
     const current = getAuthSession();
     if (current) {
-      setAuthSession({ ...current, user: { ...current.user, ...updated } });
+      setAuthSession({ ...current, user: { ...current.user, ...patch } });
     }
     set((prev) => ({
-      user: prev.user ? { ...prev.user, ...updated } : updated,
+      user: prev.user ? { ...prev.user, ...patch } : prev.user,
     }));
-    return updated;
+  },
+  refreshUser: async () => {
+    const user = await api.getMe();
+    const current = getAuthSession();
+    if (current) setAuthSession({ ...current, user });
+    set({ user });
+    return user;
+  },
+  acceptTokens: (tokens) => {
+    setAuthSession(tokens);
+    markSessionChannel();
+    queryCache.clear();
+    clearScreenCache();
+    clearPersistedScreenCache();
+    set({ status: "authenticated", user: tokens.user });
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("library:changed"));
+    }
+  },
+  setUser: (user) => {
+    const current = getAuthSession();
+    if (current) setAuthSession({ ...current, user });
+    set({ user });
   },
   logout: async () => {
     await clearPlayback();
@@ -151,6 +232,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     ) {
       window.location.hash = "#/";
     }
+    clearSessionChannel();
     await clearAuthSession();
     if (prefersSignOutWithLiner()) void signOutYoutube().catch(() => {});
     queryCache.clear();

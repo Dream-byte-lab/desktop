@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useMotionValue } from "framer-motion";
 import { useTranslation } from "@/languages";
 import { api } from "@/shared/api";
 import { useImportStore } from "@/features/library/store/importStore";
@@ -29,11 +29,10 @@ export interface ToastOptions {
   id?: string | number;
   duration?: number;
   description?: string;
-  requestId?: string;
-  errorCode?: string;
   action?: ToastAction;
   button?: ToastAction;
   icon?: React.ReactNode | "checkmark" | "loader" | "info" | "error";
+  onClick?: () => void;
   onDismiss?: () => void;
   inSettings?: boolean;
 }
@@ -44,11 +43,10 @@ interface Toast {
   variant: ToastVariant;
   duration: number;
   description?: string;
-  requestId?: string;
-  errorCode?: string;
   action?: ToastAction;
   button?: ToastAction;
   icon?: React.ReactNode | "checkmark" | "loader" | "info" | "error";
+  onClick?: () => void;
   onDismiss?: () => void;
   inSettings?: boolean;
 }
@@ -139,31 +137,21 @@ showToast.info = (message: string, options?: ToastOptions) =>
 
 const DURATION = 3000;
 
+/** A duration that never runs out: the toast stays until it is closed. */
+export const TOAST_PERSISTENT = 999999;
+
 const MAX_BATCH_SIZE = 6;
+
+/** Over the limit the oldest timed toasts go; the ones that stay until closed are never dropped. */
+function trimDeck(list: Toast[]): Toast[] {
+  const next = [...list];
+  for (let i = next.length - 1; i >= 0 && next.length > MAX_BATCH_SIZE; i--) {
+    if (next[i]!.duration < TOAST_PERSISTENT) next.splice(i, 1);
+  }
+  return next;
+}
 const SWIPE_DISMISS_OFFSET_Y = -12;
 const SWIPE_DISMISS_VELOCITY_Y = -120;
-
-function CopyIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-      <rect
-        x="9"
-        y="9"
-        width="13"
-        height="13"
-        rx="2"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path
-        d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 function CheckIcon() {
   return (
@@ -318,16 +306,17 @@ function ImportToastBridge({
 
   const getSubtitle = useCallback(() => {
     if (!job) return "";
-    if (isFailed) return job.error?.message || t("import.status_failed_sub");
+    if (isFailed) {
+      if (job.error?.code === "NO_MATCHES") return t("import.error_no_matches");
+      return job.error?.message || t("import.status_failed_sub");
+    }
     if (isQueued) {
       return t("import.status_queued_sub");
     }
     if (isRunning) {
       if (job.result?.total) {
-        const processed =
-          (job.result.imported ?? 0) + (job.result.skipped ?? 0);
         return t("import.status_running_progress", {
-          count: processed,
+          count: job.result.imported ?? 0,
           total: job.result.total,
         });
       }
@@ -336,8 +325,17 @@ function ImportToastBridge({
     if (isAwaiting) return t("import.status_awaiting_sub");
     if (isFinalizing) return t("import.status_finalizing_sub");
     if (isCompleted) {
+      if (job.result?.overLimit) {
+        return t("import.status_completed_over_limit", {
+          added: job.result.imported,
+          left: job.result.overLimit,
+        });
+      }
       if (job.result?.imported) {
-        return t("import.status_completed_sub", { count: job.result.imported });
+        return t("import.status_completed_sub", {
+          count: job.result.imported,
+          total: job.result.total || job.result.imported,
+        });
       }
       return t("import.status_completed_sub_empty");
     }
@@ -501,11 +499,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           variant,
           duration,
           description: options?.description,
-          requestId: options?.requestId,
-          errorCode: options?.errorCode,
           action: options?.action ?? options?.button,
           button: options?.button ?? options?.action,
           icon: options?.icon,
+          onClick: options?.onClick,
           onDismiss: options?.onDismiss,
           inSettings,
         };
@@ -516,8 +513,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             prev.description === item.description &&
             prev.variant === item.variant &&
             prev.duration === item.duration &&
-            prev.errorCode === item.errorCode &&
-            prev.requestId === item.requestId
+            prev.action?.label === item.action?.label &&
+            Boolean(prev.onClick) === Boolean(item.onClick)
           ) {
             return current;
           }
@@ -528,7 +525,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           };
           return next;
         }
-        return [item, ...current].slice(0, MAX_BATCH_SIZE);
+        return trimDeck([item, ...current]);
       });
     },
     [],
@@ -599,10 +596,17 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const topId = topToast?.id;
   const topDuration = topToast?.duration ?? 0;
 
-  const bottomToast = toasts.length > 0 ? toasts[toasts.length - 1] : null;
+  // the oldest toast that runs out goes first; toasts that stay until closed never hold it up
+  let bottomToast: Toast | null = null;
+  let timedCount = 0;
+  for (let i = toasts.length - 1; i >= 0; i--) {
+    if (toasts[i]!.duration < TOAST_PERSISTENT) {
+      timedCount++;
+      bottomToast ??= toasts[i]!;
+    }
+  }
   const bottomId = bottomToast?.id;
   const bottomDuration = bottomToast?.duration ?? 0;
-  const isBottomPermanent = bottomDuration >= 999999;
 
   const targetTimeRef = useRef<number | null>(null);
   const lastTopIdRef = useRef<string | number | null>(null);
@@ -635,20 +639,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     }
   }, [deckHovered]);
 
-  let timedCount = 0;
-  for (let i = toasts.length - 1; i >= 0; i--) {
-    if (toasts[i].duration < 999999) {
-      timedCount++;
-    } else {
-      break;
-    }
-  }
-
-  const isPipelinePaused =
-    deckHovered || isBottomPermanent || !bottomToast || timedCount === 0;
+  const isPipelinePaused = deckHovered || !bottomToast;
 
   useEffect(() => {
     if (isPipelinePaused || !bottomToast) return;
+    const expiring = bottomToast;
 
     let delay = bottomDuration;
     if (targetTimeRef.current !== null && timedCount > 0) {
@@ -657,8 +652,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     }
 
     const timer = setTimeout(() => {
-      bottomToast.onDismiss?.();
-      remove(bottomToast.id);
+      expiring.onDismiss?.();
+      remove(expiring.id);
     }, delay);
 
     return () => {
@@ -681,12 +676,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         data-toast
         className="fixed top-[44px] left-1/2 -translate-x-1/2 z-[9999] pointer-events-none"
       >
-        <motion.div
-          layout
-          transition={{ type: "spring", stiffness: 480, damping: 38 }}
-          className="relative grid grid-cols-1 grid-rows-1 items-start justify-items-center"
-        >
-          <AnimatePresence mode="popLayout">
+        {/* every card sits in the one grid cell, so a leaving card never moves the others and can
+            finish its exit in place; popping it out (popLayout) placed the last one against a deck
+            that had already collapsed to nothing, and it jumped back into view before leaving */}
+        <div className="relative grid grid-cols-1 grid-rows-1 items-start justify-items-center">
+          <AnimatePresence>
             {visibleToasts.map((item, index) => (
               <NotificationCard
                 key={item.id}
@@ -701,7 +695,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               />
             ))}
           </AnimatePresence>
-        </motion.div>
+        </div>
       </div>
       <ImportToastBridge onToast={toastCore} onDismiss={remove} />
     </ToastContext.Provider>
@@ -727,9 +721,10 @@ function NotificationCard({
   onMeasureActive: (w: number, h: number) => void;
   onDismiss: () => void;
 }) {
-  const { t } = useSafeTranslation();
-  const [copiedId, setCopiedId] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
+  const didDragRef = useRef(false);
+  // shared by the deck animation and the swipe, so a swipe can stop the drag's spring-back
+  const y = useMotionValue(0);
 
   useLayoutEffect(() => {
     if (!isTop || !cardRef.current) return;
@@ -758,20 +753,29 @@ function NotificationCard({
     onDismiss();
   }, [item, onDismiss]);
 
-  const handleCopyRequestId = (reqId: string) => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(reqId).catch(() => {});
-      setCopiedId(true);
-      setTimeout(() => setCopiedId(false), 2200);
-    }
-  };
-
   const shiftY = item.inSettings ? -19 : 0;
   const yOffset = (index === 0 ? 0 : index === 1 ? 8 : 15) + shiftY;
   const scale = index === 0 ? 1 : index === 1 ? 0.96 : 0.92;
   const opacity = index === 0 ? 1 : index === 1 ? 0.95 : 0.75;
   const zIndex = 30 - index * 10;
   const resolvedAction = item.action ?? item.button;
+  const actorContent = (
+    <>
+      <span
+        className="flex shrink-0 items-center justify-center text-text-tertiary"
+        style={{ color: getNotificationIconColor(item.variant, item.icon) }}
+      >
+        {renderNotificationIcon(item.variant, item.icon)}
+      </span>
+      <span
+        className={`block min-w-0 ${
+          item.description ? "max-w-[220px]" : "max-w-[380px]"
+        } shrink-0 truncate text-text-primary text-body font-[600] leading-tight`}
+      >
+        {item.message}
+      </span>
+    </>
+  );
 
   return (
     <motion.div
@@ -803,28 +807,38 @@ function NotificationCard({
       dragConstraints={{ top: 0, bottom: 0 }}
       dragElastic={{ top: 0.85, bottom: 0.08 }}
       onDragStart={() => {
+        didDragRef.current = true;
         onDeckHover?.(true);
       }}
       onDragEnd={(_, info) => {
         onDeckHover?.(false);
+        setTimeout(() => {
+          didDragRef.current = false;
+        }, 0);
         if (
           info.offset.y < SWIPE_DISMISS_OFFSET_Y ||
           info.velocity.y < SWIPE_DISMISS_VELOCITY_Y
         ) {
+          // the drag already started springing it back into place: stop that, or the card
+          // drops back into view for a moment before its exit takes it away
+          y.stop();
           dismiss();
         }
       }}
       onMouseEnter={() => onDeckHover?.(true)}
       onMouseLeave={() => onDeckHover?.(false)}
       data-no-window-drag
-      className={`relative flex items-center gap-[8px] rounded-item bg-bg-elevated pl-[12px] ${
-        resolvedAction ? "pr-[5px]" : "pr-[12px]"
-      } py-[5px] min-h-[38px] box-border ${
+      className={`relative flex items-center gap-[8px] rounded-item bg-bg-elevated ${
+        item.onClick ? "pl-[5px]" : "pl-[12px]"
+      } ${resolvedAction ? "pr-[5px]" : "pr-[12px]"} py-[5px] min-h-[38px] box-border ${
         index === 0
-          ? "pointer-events-auto cursor-grab active:cursor-grabbing"
+          ? `pointer-events-auto ${
+              item.onClick ? "cursor-default" : "cursor-grab"
+            } active:cursor-grabbing`
           : "pointer-events-none select-none"
       }`}
       style={{
+        y,
         gridArea: "1 / 1",
         zIndex,
         transformOrigin: "bottom center",
@@ -836,53 +850,35 @@ function NotificationCard({
           index > 0 && activeCardHeight ? `${activeCardHeight}px` : undefined,
       }}
     >
-      <span
-        className="flex shrink-0 items-center justify-center text-text-tertiary"
-        style={{ color: getNotificationIconColor(item.variant, item.icon) }}
-      >
-        {renderNotificationIcon(item.variant, item.icon)}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col justify-center overflow-hidden">
-        <div className="flex min-w-0 items-center gap-[6px]">
-          <span className="block min-w-0 max-w-[220px] shrink-0 truncate text-text-primary text-body font-[600] leading-tight">
-            {item.message}
-          </span>
-          {item.description && (
-            <>
-              <span
-                aria-hidden
-                className="shrink-0 text-text-tertiary text-[12.5px] leading-tight translate-y-[1px]"
-              >
-                ·
-              </span>
-              <span
-                className="block min-w-0 max-w-[260px] truncate text-text-tertiary text-[12.5px] leading-tight translate-y-[1px]"
-                title={item.description}
-              >
-                {item.description}
-              </span>
-            </>
-          )}
-        </div>
-        {item.requestId && (
-          <div className="mt-[4px] flex items-center gap-[6px]">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleCopyRequestId(item.requestId!);
-              }}
-              className="inline-flex items-center gap-[4px] px-[6px] py-[2px] rounded text-[11px] font-mono bg-border-alpha-14 hover:bg-border-alpha-33 text-text-secondary hover:text-text-primary transition-colors cursor-pointer border-0"
-              title={t("settings.notifications.copy_request_id")}
-            >
-              <CopyIcon />
-              <span>
-                {copiedId
-                  ? t("settings.notifications.copied")
-                  : `ID: ${item.requestId.length > 14 ? item.requestId.slice(0, 12) + "..." : item.requestId}`}
-              </span>
-            </button>
+      <div className="flex min-w-0 flex-1 items-center gap-[6px]">
+        {item.onClick ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (didDragRef.current) return;
+              item.onClick?.();
+            }}
+            className="flex h-[28px] min-w-0 shrink items-center gap-[8px] rounded-lg pl-[6px] pr-[10px] border-0 bg-transparent text-left cursor-pointer transition-all hover:bg-border-alpha-14 active:scale-[0.96]"
+          >
+            {actorContent}
+          </button>
+        ) : (
+          <div className="flex min-w-0 shrink items-center gap-[8px]">
+            {actorContent}
           </div>
+        )}
+        {item.description && (
+          <>
+            <span
+              aria-hidden
+              className="shrink-0 text-text-tertiary text-[12.5px] leading-tight translate-y-[1px]"
+            >
+              ·
+            </span>
+            <span className="block min-w-0 max-w-[260px] truncate text-text-tertiary text-[12.5px] leading-tight translate-y-[1px]">
+              {item.description}
+            </span>
+          </>
         )}
       </div>
       {resolvedAction && (

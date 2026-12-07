@@ -118,7 +118,7 @@ function useDeckStageData(
       tempoConfidence: analysis ? analysis.tempoConfidence : null,
       durationSec,
     };
-  }, [trackId, trackDurationMs, cueVersion, slowTick]);
+  }, [trackId, trackDurationMs, slowTick]);
 }
 
 export function DjStageView() {

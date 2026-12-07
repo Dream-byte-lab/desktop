@@ -6,6 +6,8 @@ import { act } from "react";
 import { useSongMenuItems, SongMenuContext } from "./useSongMenuItems";
 import { showToast } from "@/shared/ui";
 import { ApiError } from "@/shared/api";
+import { useHiddenStore } from "../store/hiddenStore";
+import { useShareStore } from "@/features/share/store/shareStore";
 import type { DropdownMenuItem } from "@/shared/ui/DropdownMenu";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -100,7 +102,7 @@ describe("useSongMenuItems", () => {
     return () => result;
   }
 
-  it("includes share item for a standard track and copies track link to clipboard", () => {
+  it("includes share item for a standard track and copies track link to clipboard", async () => {
     const getResult = renderHookHelper({
       id: "track-123",
       title: "Tarde o temprano",
@@ -118,10 +120,17 @@ describe("useSongMenuItems", () => {
     });
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      "https://link.tryliner.fun/track?id=track-123",
+      "https://liner.wtf/t/track-123",
     );
-    expect(showToast).toHaveBeenCalledWith("Link copied", "checkmark", {
-      description: "Tarde o temprano — Nsqk",
+    await act(async () => {});
+    expect(useShareStore.getState()).toMatchObject({
+      open: true,
+      item: {
+        kind: "track",
+        itemId: "track-123",
+        title: "Tarde o temprano",
+        subtitle: "Nsqk",
+      },
     });
   });
 
@@ -139,6 +148,7 @@ describe("useSongMenuItems", () => {
     const ids = items.map((i) => i.id);
     expect(ids).toContain("share");
     expect(ids).toContain("remove-from-playlist");
+    expect(ids).toContain("add-to-playlist");
 
     const shareItem = items.find((item) => item.id === "share");
     act(() => {
@@ -146,7 +156,7 @@ describe("useSongMenuItems", () => {
     });
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      "https://link.tryliner.fun/track?id=track-456",
+      "https://liner.wtf/t/track-456",
     );
   });
 
@@ -170,7 +180,7 @@ describe("useSongMenuItems", () => {
     });
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      "https://link.tryliner.fun/album?id=album-789",
+      "https://liner.wtf/al/album-789",
     );
   });
 
@@ -508,5 +518,20 @@ describe("useSongMenuItems", () => {
       expect(ids).toContain("play-next");
       expect(ids).toContain("add-to-queue");
     });
+  });
+
+  it("offers hiding the song and the artist separately when signed in", () => {
+    useHiddenStore.setState({ userId: "user-1", items: [] });
+    const getResult = renderHookHelper({
+      id: "track-123",
+      title: "Tarde o temprano",
+      artists: "Nsqk",
+      coverUrl: "https://covers.tryliner.fun/test.jpg",
+    });
+
+    const ids = getResult().map((item) => item.id);
+    expect(ids).toContain("hide-song");
+    expect(ids).toContain("hide-artist");
+    useHiddenStore.setState({ userId: null, items: [] });
   });
 });

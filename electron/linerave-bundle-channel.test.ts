@@ -39,14 +39,14 @@ let root: string;
 let builtInDist: string;
 let offer: { manifest: LineraveBundleManifest; bytes: Buffer } | null;
 
-function makeBundle(
+async function makeBundle(
   version: string,
   opts: {
     signWith?: crypto.KeyObject;
     minAppVersion?: string;
     channel?: string;
   } = {},
-): { manifest: LineraveBundleManifest; bytes: Buffer } {
+): Promise<{ manifest: LineraveBundleManifest; bytes: Buffer }> {
   const work = fs.mkdtempSync(path.join(root, "src-"));
   fs.mkdirSync(path.join(work, "dist"));
   fs.writeFileSync(
@@ -54,7 +54,7 @@ function makeBundle(
     `<html>${version}</html>`,
   );
   const archive = path.join(work, "bundle.tar.gz");
-  tar.create({ gzip: true, file: archive, cwd: work, sync: true }, ["dist"]);
+  await tar.create({ gzip: true, file: archive, cwd: work }, ["dist"]);
   const bytes = fs.readFileSync(archive);
   const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
   const signature = crypto
@@ -127,7 +127,7 @@ describe("LineraveBundleChannel", () => {
   });
 
   it("stages a correctly signed bundle and applies it at next launch", async () => {
-    offer = makeBundle("0.1.5");
+    offer = await makeBundle("0.1.5");
     const first = makeChannel();
     const result = await first.checkInBackground();
     expect(result.staged).toBe(true);
@@ -147,7 +147,7 @@ describe("LineraveBundleChannel", () => {
   });
 
   it("refuses a bundle signed by the wrong key", async () => {
-    offer = makeBundle("0.1.5", { signWith: stranger.privateKey });
+    offer = await makeBundle("0.1.5", { signWith: stranger.privateKey });
     const channel = makeChannel();
     const result = await channel.checkInBackground();
     expect(result.staged).toBe(false);
@@ -157,7 +157,7 @@ describe("LineraveBundleChannel", () => {
   });
 
   it("refuses a tampered archive (hash mismatch)", async () => {
-    const good = makeBundle("0.1.5");
+    const good = await makeBundle("0.1.5");
     const tampered = Buffer.from(good.bytes);
     tampered[tampered.length - 5] ^= 0xff;
     offer = { manifest: good.manifest, bytes: tampered };
@@ -168,7 +168,7 @@ describe("LineraveBundleChannel", () => {
   });
 
   it("refuses a manifest for another channel", async () => {
-    offer = makeBundle("0.1.5", { channel: "upstream" });
+    offer = await makeBundle("0.1.5", { channel: "upstream" });
     const channel = makeChannel();
     const result = await channel.checkInBackground();
     expect(result.staged).toBe(false);
@@ -176,7 +176,7 @@ describe("LineraveBundleChannel", () => {
   });
 
   it("refuses a bundle whose minAppVersion exceeds the running app", async () => {
-    offer = makeBundle("0.2.0", { minAppVersion: "0.2.0" });
+    offer = await makeBundle("0.2.0", { minAppVersion: "0.2.0" });
     const channel = makeChannel();
     const result = await channel.checkInBackground();
     expect(result.staged).toBe(false);
@@ -187,7 +187,7 @@ describe("LineraveBundleChannel", () => {
 
   it("rolls back to last-good when a promoted bundle never confirms its boot, and refuses it afterwards", async () => {
     // Get 0.1.5 active and confirmed (the last-good).
-    offer = makeBundle("0.1.5");
+    offer = await makeBundle("0.1.5");
     const a = makeChannel();
     await a.checkInBackground();
     const b = makeChannel();
@@ -195,7 +195,7 @@ describe("LineraveBundleChannel", () => {
     b.confirmBootHealthy();
 
     // Offer 0.1.6; it stages and promotes at next launch…
-    const bad = makeBundle("0.1.6");
+    const bad = await makeBundle("0.1.6");
     offer = bad;
     const c = makeChannel();
     expect((await c.checkInBackground()).staged).toBe(true);
@@ -231,7 +231,7 @@ describe("LineraveBundleChannel", () => {
     );
     // The production-key channel refuses a stranger-signed bundle.
     return (async () => {
-      offer = makeBundle("0.1.5", { signWith: stranger.privateKey });
+      offer = await makeBundle("0.1.5", { signWith: stranger.privateKey });
       const channel = new LineraveBundleChannel({
         defaultRendererDist: builtInDist,
         feedBaseUrl: FEED,

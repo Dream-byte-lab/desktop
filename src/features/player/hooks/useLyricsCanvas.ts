@@ -4,6 +4,7 @@ import {
   LyricsCanvasRenderer,
   type LyricsDisplayOptions,
 } from "@/features/lyrics";
+import { DEFAULT_LYRICS_DISPLAY_OPTIONS } from "@/features/lyrics/canvas/types";
 import { usePlayerStore } from "../store/playerStore";
 import { playerEngine } from "../engine/playerEngine";
 import { shouldReleaseTopPin, startsPinnedToTop } from "../ui/lyricsTopPin";
@@ -28,13 +29,14 @@ export interface LyricsCanvasRefs {
   stage: RefObject<HTMLDivElement | null>;
   canvas: RefObject<HTMLCanvasElement | null>;
   live: RefObject<HTMLCanvasElement | null>;
+  footer?: RefObject<HTMLDivElement | null>;
 }
 
 export function useLyricsCanvas(
   refs: LyricsCanvasRefs,
   lyrics: Lyric[],
   fogEnabled: boolean,
-  displayOptions: LyricsDisplayOptions,
+  displayOptions: LyricsDisplayOptions = DEFAULT_LYRICS_DISPLAY_OPTIONS,
 ): LyricsCanvasHandle {
   const rendererRef = useRef<LyricsCanvasRenderer | null>(null);
   const displayOptionsRef = useRef(displayOptions);
@@ -58,11 +60,29 @@ export function useLyricsCanvas(
     const live = refs.live.current;
     if (!host || !stage || !canvas || !live) return;
     const clock = createMediaClock();
+    let lastFooterTransform = "";
+    let lastFooterVisible: boolean | null = null;
     const renderer = new LyricsCanvasRenderer(
       canvas,
       live,
       clock,
       (atTop, atBottom) => setEdges({ atTop, atBottom }),
+      // no footer, no room kept for it under the last line
+      refs.footer &&
+        ((y, left, visible) => {
+          const footer = refs.footer?.current;
+          if (!footer) return;
+          const transform = `translate3d(${Math.round(left)}px, ${Math.round(y)}px, 0)`;
+          if (transform !== lastFooterTransform) {
+            lastFooterTransform = transform;
+            footer.style.transform = transform;
+          }
+          if (visible !== lastFooterVisible) {
+            lastFooterVisible = visible;
+            footer.style.opacity = visible ? "1" : "0";
+            footer.style.pointerEvents = visible ? "auto" : "none";
+          }
+        }),
     );
     rendererRef.current = renderer;
     renderer.setDisplayOptions(displayOptionsRef.current);

@@ -1,21 +1,48 @@
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api, toClientTrack } from "@/shared/api";
 import { playerEngine } from "@/features/player";
+import { SharedProfileModal } from "@/features/profile";
+import { useAuthStore } from "@/features/auth";
+import {
+  onOpenProfileRequest,
+  requestOpenOwnProfile,
+} from "@/shared/utils/openProfile";
+import { onOpenSharedRequest } from "@/shared/utils/openShared";
 
 interface DeeplinkTarget {
-  type: "artist" | "album" | "playlist" | "track";
+  type: "artist" | "album" | "playlist" | "track" | "profile";
   id: string;
 }
 
 // opens shared entities arriving via liner:// deeplinks (main pre-validates)
 export default function DeeplinkHandler() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // a shared profile opens as a modal over whatever page is showing, so it is not a route
+  const [profileUsername, setProfileUsername] = useState<string | null>(null);
+  const [hasOpenedProfile, setHasOpenedProfile] = useState(false);
+  if (profileUsername && !hasOpenedProfile) setHasOpenedProfile(true);
 
   useEffect(() => {
-    const off = window.linerElectron?.onDeeplink((target: DeeplinkTarget) => {
+    setProfileUsername(null);
+  }, [location.key]);
+
+  const openProfile = useCallback((username: string) => {
+    const mine = useAuthStore.getState().user?.username;
+    if (mine && mine.toLowerCase() === username.toLowerCase()) {
+      setProfileUsername(null);
+      requestOpenOwnProfile();
+      return;
+    }
+    setProfileUsername(username);
+  }, []);
+
+  useEffect(() => {
+    const open = (target: DeeplinkTarget) => {
       void (async () => {
         try {
+          if (target.type !== "profile") setProfileUsername(null);
           switch (target.type) {
             case "artist":
               navigate(`/artist?id=${encodeURIComponent(target.id)}`);
@@ -41,14 +68,35 @@ export default function DeeplinkHandler() {
               navigate("/player");
               break;
             }
+            case "profile":
+              openProfile(target.id);
+              break;
           }
         } catch {
-          // unknown id or offline, stay where we are
+          return;
         }
       })();
+    };
+    const off = window.linerElectron?.onDeeplink(open);
+    const offShared = onOpenSharedRequest(open);
+    void window.linerElectron?.takeDeeplink().then((target) => {
+      if (target) open(target);
     });
-    return off;
-  }, [navigate]);
+    return () => {
+      off?.();
+      offShared();
+    };
+  }, [navigate, openProfile]);
 
-  return null;
+  useEffect(() => onOpenProfileRequest(openProfile), [openProfile]);
+
+  if (!hasOpenedProfile) return null;
+  return (
+    <Suspense fallback={null}>
+      <SharedProfileModal
+        username={profileUsername}
+        onClose={() => setProfileUsername(null)}
+      />
+    </Suspense>
+  );
 }

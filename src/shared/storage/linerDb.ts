@@ -47,9 +47,12 @@ export interface CachedLyricsRecord {
   rawFormat: string;
   candidate: LyricsCandidate;
   providers?: Record<string, LyricsCandidate>;
+  /** the server's ETag of the text, to revalidate it with If-None-Match */
+  etag?: string;
   lastCheckedAt: number;
   updatedAt: number;
   userLocked?: boolean;
+  stale?: boolean;
 }
 
 export interface CachedArtistRecord {
@@ -558,6 +561,30 @@ class LinerDb {
     });
   }
 
+  async listAudioIds(): Promise<string[]> {
+    const result = await this.runTransaction("audio", "readonly", (store) => {
+      return new Promise<string[]>((resolve) => {
+        const req = store.getAllKeys();
+        req.onsuccess = () => resolve(req.result.map((key) => String(key)));
+        req.onerror = () => resolve([]);
+      });
+    });
+
+    return result ?? Array.from(this.memAudio.keys());
+  }
+
+  async deleteLyrics(trackId: string): Promise<void> {
+    this.memLyrics.delete(trackId);
+
+    await this.runTransaction("lyrics", "readwrite", (store) => {
+      return new Promise<void>((resolve) => {
+        const req = store.delete(trackId);
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+      });
+    });
+  }
+
   async getTotalAudioBytes(): Promise<number> {
     const result = await this.runTransaction("audio", "readonly", (store) => {
       return new Promise<number>((resolve) => {
@@ -688,7 +715,27 @@ class LinerDb {
     const existing = await this.getLyrics(trackId);
     if (!existing) return;
     existing.lastCheckedAt = Date.now();
+    delete existing.stale;
     await this.putLyrics(existing);
+  }
+
+  async markLyricsStale(trackIds: string[]): Promise<void> {
+    for (const trackId of trackIds) {
+      const existing = await this.getLyrics(trackId);
+      if (!existing || existing.stale) continue;
+      await this.putLyrics({ ...existing, stale: true, lastCheckedAt: 1 });
+    }
+  }
+
+  async markAllLyricsStale(): Promise<void> {
+    const keys = await this.runTransaction("lyrics", "readonly", (store) => {
+      return new Promise<string[]>((resolve) => {
+        const req = store.getAllKeys();
+        req.onsuccess = () => resolve(req.result.map(String));
+        req.onerror = () => resolve([]);
+      });
+    });
+    await this.markLyricsStale(keys ?? Array.from(this.memLyrics.keys()));
   }
 
   async getTotalLyricsBytes(): Promise<number> {

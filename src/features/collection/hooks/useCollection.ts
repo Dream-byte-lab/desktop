@@ -19,7 +19,7 @@ export interface CollectionPageData {
   type?: "playlist" | "album";
   title: string;
   author?: string;
-  artists?: { id: string; name: string }[];
+  artists?: { id: string | null; name: string }[];
   description?: string;
   year?: number;
   coverUrl: string;
@@ -57,9 +57,8 @@ export async function loadCollection(
     );
     if (found) {
       const clientTracks = (found.tracks || []).map((t) => toClientTrack(t));
-      const primaryCover = found.cover?.url
-        ? mediaUrl(found.cover.url)
-        : clientTracks[0]?.coverUrl || clientTracks[1]?.coverUrl || "";
+      const primaryCover =
+        clientTracks.find((track) => track.coverUrl)?.coverUrl ?? "";
       const computedArtists = getDailyMixArtists(
         found.clusterArtists,
         clientTracks,
@@ -70,7 +69,6 @@ export async function loadCollection(
         title: found.title,
         author:
           computedArtists.length > 0 ? computedArtists.join(", ") : "Daily Mix",
-        description: found.description,
         coverUrl: primaryCover,
         tracks: clientTracks,
         isDailyMix: true,
@@ -143,6 +141,17 @@ export async function loadCollection(
     tracks,
   };
   return formatted;
+}
+
+export function fetchCollection(
+  type: string,
+  id: string,
+): Promise<CollectionPageData> {
+  return queryCache
+    .fetchWithSwr(`collection:${type}:${id}`, () => loadCollection(type, id), {
+      staleTimeMs: COLLECTION_STALE_MS,
+    })
+    .then(({ data }) => data);
 }
 
 export function prefetchCollection(type: string, id: string): void {

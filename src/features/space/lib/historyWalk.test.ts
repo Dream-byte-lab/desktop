@@ -34,6 +34,7 @@ function item(atMs: number, id: string): PlaybackHistoryItem {
     skipped: false,
     loopCount: 0,
     hasSeekBackward: false,
+    context: null,
     listenedAt: new Date(atMs).toISOString(),
   };
 }

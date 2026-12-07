@@ -3,6 +3,7 @@ import type {
   LyricsSyncLevel,
 } from "@/shared/contracts/lyrics";
 import type { LyricsProviderOption } from "./lyricsStore";
+import { parseRawLyrics } from "../engine/lyricsParser";
 
 export interface CachedLyricsItem {
   trackId: string;
@@ -10,17 +11,10 @@ export interface CachedLyricsItem {
   providers?: Record<string, LyricsCandidate>;
   availableProviders?: LyricsProviderOption[];
   timestamp: number;
-  // Wave 4 (wrong-lyrics remedy): the user's explicit source pick and
-  // wrong-source mark for this track, as normalized provider keys. Both
-  // live only in this device-local cache, are carried forward across
-  // re-sets, and steer only what the fetch displays for this track —
-  // nothing is ever sent anywhere.
-  userProvider?: string;
-  wrongProvider?: { provider: string; markedAt: number };
 }
 
-const STORAGE_INDEX_KEY = "liner_lyrics_v2_index";
-const STORAGE_PREFIX = "liner_lyrics_v2_item_";
+const LEGACY_ITEM_PREFIXES = ["liner_lyrics_v2_item_", "liner_lyrics_item_"];
+const LEGACY_KEYS = ["liner_lyrics_v2_index", "liner_lyrics_lru_index"];
 const MAX_ENTRIES = 250;
 
 const SYNC_RANK: Record<LyricsSyncLevel, number> = {
@@ -35,15 +29,50 @@ export function isWordLevelSync(syncLevel: LyricsSyncLevel): boolean {
   return syncLevel === "word_level" || syncLevel === "syllable_level";
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// asking again is cheap: the server answers 304 while the text is the one we hold (ETag). A text with
+// timings by line or none can still be upgraded to words, so it is asked again every few hours; a text
+// timed by words or syllables is already the best there is and only changes when someone replaces it
+// by hand, so it is asked again after a week.
+const WORD_LEVEL_TTL_MS = 7 * DAY_MS;
+const UPGRADABLE_TTL_MS = 6 * 60 * 60 * 1000;
+
+/** How long a stored text of this sync level is used before the server is asked again. */
+export function lyricsTtlMs(syncLevel: LyricsSyncLevel): number {
+  return isWordLevelSync(syncLevel) ? WORD_LEVEL_TTL_MS : UPGRADABLE_TTL_MS;
+}
+
 export function isLyricsCandidate(value: unknown): value is LyricsCandidate {
   const lyrics = (value as { lyrics?: { content?: unknown } } | null)?.lyrics;
   return typeof lyrics?.content === "string" && lyrics.content.length > 0;
 }
 
+const LRC_ID_TAG = /^\[[a-z#]+:[^\]]*\]$/i;
+const usableLyricsByCandidate = new WeakMap<LyricsCandidate, boolean>();
+
+function parsesIntoReadableLines(content: string, format?: string): boolean {
+  const { braccatoLyrics } = parseRawLyrics(content, format);
+  return braccatoLyrics.some((line) => {
+    const text = (line.words ?? "").trim();
+    return text.length > 0 && !LRC_ID_TAG.test(text);
+  });
+}
+
+export function hasUsableLyrics(candidate?: LyricsCandidate | null): boolean {
+  const content = candidate?.lyrics?.content;
+  if (typeof content !== "string" || !content.trim()) return false;
+  const known = usableLyricsByCandidate.get(candidate!);
+  if (known !== undefined) return known;
+  const usable = parsesIntoReadableLines(content, candidate!.lyrics.format);
+  usableLyricsByCandidate.set(candidate!, usable);
+  return usable;
+}
+
 export function shouldCacheLyricsCandidate(
   candidate?: LyricsCandidate | null,
 ): boolean {
-  return Boolean(candidate?.lyrics?.content);
+  return hasUsableLyrics(candidate);
 }
 
 export function isProvisionalLyricsCandidate(
@@ -108,179 +137,39 @@ export function isBetterLyricsCandidate(
   return compareLyricsCandidates(next, current) < 0;
 }
 
-// Wave 4: which cached candidate a fetch should DISPLAY for a track,
-// honouring the user's persisted pick and wrong-source mark. The pick
-// wins outright — a manual choice always stands, even of the marked
-// source — and a pick whose provider is absent from this play's
-// assembly is inert. Otherwise a marked stored candidate is passed
-// over for the best unmarked option (the option lists ride in
-// quality order), unless it is the only distinct source. Pure: no
-// cache reads or writes, and the shared comparator is untouched.
-export function resolveDisplayedCachedCandidate(
-  item: Pick<
-    CachedLyricsItem,
-    "candidate" | "availableProviders" | "userProvider" | "wrongProvider"
-  >,
-): LyricsCandidate {
-  const options = item.availableProviders?.length
-    ? item.availableProviders
-    : [
-        {
-          provider: item.candidate.provider,
-          syncLevel: item.candidate.syncLevel,
-          quality: item.candidate.quality.total,
-          candidate: item.candidate,
-        },
-      ];
-
-  if (item.userProvider) {
-    const picked = options.find(
-      (o) => normalizeProviderKey(o.provider) === item.userProvider,
-    );
-    if (picked) return picked.candidate;
-  }
-
-  const marked = item.wrongProvider?.provider;
-  if (marked && normalizeProviderKey(item.candidate.provider) === marked) {
-    const alternative = options.find(
-      (o) => normalizeProviderKey(o.provider) !== marked,
-    );
-    if (alternative) return alternative.candidate;
-  }
-
-  return item.candidate;
-}
-
 function normalizeProviderKey(provider: string): string {
   return provider.toLowerCase().trim();
 }
 
+function purgeLegacyStorage() {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const doomed: string[] = [...LEGACY_KEYS];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (
+        key &&
+        LEGACY_ITEM_PREFIXES.some((prefix) => key.startsWith(prefix))
+      ) {
+        doomed.push(key);
+      }
+    }
+    for (const key of doomed) localStorage.removeItem(key);
+  } catch {}
+}
+
 class LyricsCache {
-  private memCache = new Map<string, CachedLyricsItem>();
+  private items = new Map<string, CachedLyricsItem>();
 
   constructor() {
-    this.hydrateIndex();
-  }
-
-  private hydrateIndex() {
-    try {
-      if (typeof localStorage === "undefined") return;
-
-      // purge legacy v1 cache keys on startup
-      const legacyIndexRaw = localStorage.getItem("liner_lyrics_lru_index");
-      if (legacyIndexRaw) {
-        try {
-          const legacyIndex: string[] = JSON.parse(legacyIndexRaw);
-          if (Array.isArray(legacyIndex)) {
-            for (const id of legacyIndex) {
-              localStorage.removeItem("liner_lyrics_item_" + id);
-            }
-          }
-        } catch {}
-        localStorage.removeItem("liner_lyrics_lru_index");
-      }
-
-      const raw = localStorage.getItem(STORAGE_INDEX_KEY);
-      if (!raw) return;
-      const index: string[] = JSON.parse(raw);
-      if (Array.isArray(index)) {
-        for (const trackId of index.slice(-30)) {
-          this.loadFromStorage(trackId);
-        }
-      }
-    } catch {}
-  }
-
-  private getIndex(): string[] {
-    try {
-      const raw = localStorage.getItem(STORAGE_INDEX_KEY);
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  private saveIndex(index: string[]) {
-    try {
-      localStorage.setItem(STORAGE_INDEX_KEY, JSON.stringify(index));
-    } catch {}
-  }
-
-  private normalizeItem(parsed: CachedLyricsItem): CachedLyricsItem | null {
-    if (!parsed || !parsed.trackId) return null;
-
-    // hydrate provider map if missing from older storage schemas
-    const providers: Record<string, LyricsCandidate> = {
-      ...parsed.providers,
-    };
-    if (parsed.candidate && shouldCacheLyricsCandidate(parsed.candidate)) {
-      const key = normalizeProviderKey(parsed.candidate.provider);
-      if (!providers[key]) providers[key] = parsed.candidate;
-    }
-    if (parsed.availableProviders) {
-      for (const opt of parsed.availableProviders) {
-        if (opt.candidate && shouldCacheLyricsCandidate(opt.candidate)) {
-          const key = normalizeProviderKey(opt.provider);
-          if (!providers[key]) providers[key] = opt.candidate;
-        }
-      }
-    }
-
-    const validCandidates = Object.values(providers).filter(
-      shouldCacheLyricsCandidate,
-    );
-    if (validCandidates.length === 0) return null;
-
-    const availableProviders: LyricsProviderOption[] = validCandidates
-      .map((c) => ({
-        provider: c.provider,
-        syncLevel: c.syncLevel,
-        quality: c.quality.total,
-        candidate: c,
-      }))
-      .sort((a, b) => compareLyricsCandidates(a.candidate, b.candidate));
-
-    const candidate =
-      parsed.candidate && shouldCacheLyricsCandidate(parsed.candidate)
-        ? parsed.candidate
-        : availableProviders[0].candidate;
-
-    return {
-      trackId: parsed.trackId,
-      candidate,
-      providers,
-      availableProviders,
-      timestamp: parsed.timestamp || Date.now(),
-      userProvider: parsed.userProvider,
-      wrongProvider: parsed.wrongProvider,
-    };
-  }
-
-  private loadFromStorage(trackId: string): CachedLyricsItem | null {
-    try {
-      const raw = localStorage.getItem(STORAGE_PREFIX + trackId);
-      if (!raw) return null;
-      const parsed: CachedLyricsItem = JSON.parse(raw);
-      const normalized = this.normalizeItem(parsed);
-      if (normalized) {
-        this.memCache.set(trackId, normalized);
-        return normalized;
-      }
-      return null;
-    } catch {
-      return null;
-    }
+    purgeLegacyStorage();
   }
 
   get(trackId: string): CachedLyricsItem | null {
-    let item: CachedLyricsItem | null = null;
-    if (this.memCache.has(trackId)) {
-      item = this.memCache.get(trackId)!;
-    } else {
-      item = this.loadFromStorage(trackId);
-    }
+    const item = this.items.get(trackId);
     if (!item) return null;
-    this.touch(trackId);
+    this.items.delete(trackId);
+    this.items.set(trackId, item);
     return item;
   }
 
@@ -294,7 +183,7 @@ class LyricsCache {
     if (provider) {
       return Boolean(this.getProvider(trackId, provider));
     }
-    return Boolean(this.get(trackId));
+    return this.items.has(trackId);
   }
 
   setProvider(trackId: string, candidate: LyricsCandidate) {
@@ -331,13 +220,9 @@ class LyricsCache {
       providers,
       availableProviders,
       timestamp: Date.now(),
-      userProvider: existing?.userProvider,
-      wrongProvider: existing?.wrongProvider,
     };
 
-    this.memCache.set(trackId, item);
-    this.saveToStorage(item);
-    this.touch(trackId);
+    this.remember(item);
   }
 
   set(
@@ -382,134 +267,31 @@ class LyricsCache {
       providers,
       availableProviders: validOptions,
       timestamp: Date.now(),
-      userProvider: existing?.userProvider,
-      wrongProvider: existing?.wrongProvider,
     };
 
-    this.memCache.set(trackId, item);
-    this.saveToStorage(item);
-    this.touch(trackId);
+    this.remember(item);
   }
 
-  // Wave 4: persist the user's explicit provider pick for this track.
-  // Annotates the existing item in place (candidates, best choice and
-  // timestamp untouched), mirroring setProvider's write shape. With no
-  // cached item there is no home for the pick and the call is a no-op —
-  // the pick then simply is not persisted for that play.
-  rememberUserProvider(trackId: string, provider: string) {
-    const existing = this.get(trackId);
-    if (!existing) return;
-    const key = normalizeProviderKey(provider);
-    if (existing.userProvider === key) return;
-    const item: CachedLyricsItem = { ...existing, userProvider: key };
-    this.memCache.set(trackId, item);
-    this.saveToStorage(item);
-    this.touch(trackId);
-  }
-
-  // Wave 4: record that this track's named source is wrong. One mark
-  // per track — marking another source later replaces it. The mark
-  // never changes what is on screen; it only steers the fetch's
-  // automatic choice on later plays.
-  markWrongProvider(trackId: string, provider: string) {
-    const existing = this.get(trackId);
-    if (!existing) return;
-    const item: CachedLyricsItem = {
-      ...existing,
-      wrongProvider: {
-        provider: normalizeProviderKey(provider),
-        markedAt: Date.now(),
-      },
-    };
-    this.memCache.set(trackId, item);
-    this.saveToStorage(item);
-    this.touch(trackId);
-  }
-
-  clearWrongProvider(trackId: string) {
-    const existing = this.get(trackId);
-    if (!existing?.wrongProvider) return;
-    const item: CachedLyricsItem = { ...existing };
-    delete item.wrongProvider;
-    this.memCache.set(trackId, item);
-    this.saveToStorage(item);
-    this.touch(trackId);
-  }
-
-  private saveToStorage(item: CachedLyricsItem) {
-    try {
-      localStorage.setItem(STORAGE_PREFIX + item.trackId, JSON.stringify(item));
-    } catch {
-      this.evictOldest(20);
-      try {
-        localStorage.setItem(
-          STORAGE_PREFIX + item.trackId,
-          JSON.stringify(item),
-        );
-      } catch {}
+  private remember(item: CachedLyricsItem) {
+    this.items.delete(item.trackId);
+    this.items.set(item.trackId, item);
+    while (this.items.size > MAX_ENTRIES) {
+      const oldest = this.items.keys().next().value;
+      if (oldest === undefined) break;
+      this.items.delete(oldest);
     }
-  }
-
-  private touch(trackId: string) {
-    const index = this.getIndex().filter((id) => id !== trackId);
-    index.push(trackId);
-    if (index.length > MAX_ENTRIES) {
-      const toEvict = index.splice(0, index.length - MAX_ENTRIES);
-      for (const oldId of toEvict) {
-        this.memCache.delete(oldId);
-        try {
-          localStorage.removeItem(STORAGE_PREFIX + oldId);
-        } catch {}
-      }
-    }
-    this.saveIndex(index);
-  }
-
-  private evictOldest(count: number) {
-    const index = this.getIndex();
-    const toEvict = index.splice(0, count);
-    for (const oldId of toEvict) {
-      this.memCache.delete(oldId);
-      try {
-        localStorage.removeItem(STORAGE_PREFIX + oldId);
-      } catch {}
-    }
-    this.saveIndex(index);
   }
 
   delete(trackId: string) {
-    this.memCache.delete(trackId);
-    try {
-      localStorage.removeItem(STORAGE_PREFIX + trackId);
-    } catch {}
-    this.saveIndex(this.getIndex().filter((id) => id !== trackId));
+    this.items.delete(trackId);
   }
 
   clear() {
-    const index = this.getIndex();
-    for (const id of index) {
-      try {
-        localStorage.removeItem(STORAGE_PREFIX + id);
-      } catch {}
-    }
-    this.saveIndex([]);
-    this.memCache.clear();
+    this.items.clear();
   }
 
   getStats(): { count: number; bytes: number } {
-    let bytes = 0;
-    const index = this.getIndex();
-    for (const id of index) {
-      const raw = localStorage.getItem(STORAGE_PREFIX + id);
-      if (raw) {
-        bytes += (STORAGE_PREFIX.length + id.length + raw.length) * 2;
-      }
-    }
-    const idxRaw = localStorage.getItem(STORAGE_INDEX_KEY);
-    if (idxRaw) {
-      bytes += (STORAGE_INDEX_KEY.length + idxRaw.length) * 2;
-    }
-    return { count: index.length, bytes };
+    return { count: this.items.size, bytes: 0 };
   }
 }
 

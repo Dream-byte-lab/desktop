@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createRoot, Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 import { act } from "react";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;

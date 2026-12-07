@@ -671,7 +671,7 @@ function LibraryPlaylistContent() {
   const handleShare = useCallback(() => {
     if (typeof navigator !== "undefined" && navigator.clipboard && decodedId) {
       navigator.clipboard.writeText(buildShareUrl("playlist", decodedId));
-      void api.updatePlaylist(decodedId, { isPublic: true }).catch(() => {});
+      void api.setPlaylistVisibility(decodedId, true).catch(() => {});
       toast(t("common.link_copied"), "checkmark", {
         description: viewData?.title || undefined,
       });
@@ -1537,7 +1537,7 @@ function LibraryPlaylistContent() {
             }}
           >
             <PlaylistPageSkeleton
-              cover={
+              artwork={
                 preview ? (
                   <PlaylistHeroCover
                     urls={preview.coverUrls}

@@ -13,7 +13,6 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
   const [mounted, setMounted] = useState(false);
 
   const enabled = useDiscordSettingsStore((s) => s.enabled);
-  const setEnabled = useDiscordSettingsStore((s) => s.setEnabled);
 
   const statusDisplayType = useDiscordSettingsStore((s) => s.statusDisplayType);
   const setStatusDisplayType = useDiscordSettingsStore(
@@ -33,6 +32,9 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
     (s) => s.setShowArtistSmallImage,
   );
 
+  const showIdle = useDiscordSettingsStore((s) => s.showIdle);
+  const setShowIdle = useDiscordSettingsStore((s) => s.setShowIdle);
+
   const showPaused = useDiscordSettingsStore((s) => s.showPaused);
   const setShowPaused = useDiscordSettingsStore((s) => s.setShowPaused);
 
@@ -46,28 +48,29 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
     (s) => s.setShowDownloadButton,
   );
 
+  const showProfileLink = useDiscordSettingsStore((s) => s.showProfileLink);
+  const setShowProfileLink = useDiscordSettingsStore(
+    (s) => s.setShowProfileLink,
+  );
+
+  const buttonCount = [showButton, showProfileLink, showDownloadButton].filter(
+    Boolean,
+  ).length;
+
   useEffect(() => {
     setMounted(true);
   }, []);
 
   return (
     <div className="flex flex-col gap-[28px]">
-      {!searchQuery?.trim() && <DiscordAccountCard />}
-
-      {/* Main enable switch */}
-      <SettingSection>
-        <SettingRow
-          title={t("settings.discord.enable.title") || "Rich Presence"}
-          description={
-            t("settings.discord.enable.description") ||
-            "Broadcast your active music playback to your Discord profile."
-          }
-          titleKey="settings.discord.enable.title"
-          descKey="settings.discord.enable.description"
-          searchQuery={searchQuery}
-          control={<ToggleSwitch checked={enabled} onChange={setEnabled} />}
-        />
-      </SettingSection>
+      <div className="flex flex-col gap-[8px] empty:hidden">
+        <DiscordAccountCard searchQuery={searchQuery} />
+        {!searchQuery?.trim() ? (
+          <p className="m-0 px-[2px] text-caption leading-[17px] text-text-tertiary">
+            {t("settings.discord.link.note_account")}
+          </p>
+        ) : null}
+      </div>
 
       {/* Display Options */}
       <SettingSection
@@ -173,12 +176,11 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
         {/* Artist small image */}
         <SettingRow
           title={
-            t("settings.discord.show_artist_image.title") ||
-            "Artist Photo Badge"
+            t("settings.discord.show_artist_image.title") || "Artist Photo"
           }
           description={
             t("settings.discord.show_artist_image.description") ||
-            "Display the artist photo in a small circular badge on the bottom corner."
+            "Show the artist photo as a badge on the cover, or in place of the cover when it is off."
           }
           explained
           titleKey="settings.discord.show_artist_image.title"
@@ -212,6 +214,24 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
             />
           }
         />
+
+        <SettingRow
+          title={t("settings.discord.show_idle.title") || "Show when idle"}
+          description={
+            t("settings.discord.show_idle.description") ||
+            "Keep a status with your profile on Discord when nothing is playing."
+          }
+          titleKey="settings.discord.show_idle.title"
+          descKey="settings.discord.show_idle.description"
+          searchQuery={searchQuery}
+          control={
+            <ToggleSwitch
+              checked={showIdle}
+              onChange={setShowIdle}
+              disabled={!enabled}
+            />
+          }
+        />
       </SettingSection>
 
       {/* Profile Buttons */}
@@ -235,7 +255,28 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
             <ToggleSwitch
               checked={showButton}
               onChange={setShowButton}
-              disabled={!enabled}
+              disabled={!enabled || (!showButton && buttonCount >= 2)}
+            />
+          }
+        />
+
+        <SettingRow
+          title={
+            t("settings.discord.show_profile_link.title") ||
+            "Link to my profile"
+          }
+          description={
+            t("settings.discord.show_profile_link.description") ||
+            "Add a “My Liner profile” button."
+          }
+          titleKey="settings.discord.show_profile_link.title"
+          descKey="settings.discord.show_profile_link.description"
+          searchQuery={searchQuery}
+          control={
+            <ToggleSwitch
+              checked={showProfileLink}
+              onChange={setShowProfileLink}
+              disabled={!enabled || (!showProfileLink && buttonCount >= 2)}
             />
           }
         />
@@ -257,7 +298,7 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
             <ToggleSwitch
               checked={showDownloadButton}
               onChange={setShowDownloadButton}
-              disabled={!enabled}
+              disabled={!enabled || (!showDownloadButton && buttonCount >= 2)}
             />
           }
         />

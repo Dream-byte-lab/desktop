@@ -1,0 +1,48 @@
+# Gitleaks allowlist for Linerave.
+#
+# Every entry below is a finding from the December 2026 security scan of
+# this repository that was reviewed by hand and is not a private
+# credential. No secret values appear in this file — entries match on
+# rule + file path only.
+
+# electron/libsecret.ts holds the Linux libsecret shared-library soname
+# (a public library name loaded at runtime), which the generic-api-key
+# rule mistakes for a key. False positive.
+[[allowlists]]
+description = "libsecret shared-library soname in electron/libsecret.ts is a public library name, not a credential"
+rules = ["generic-api-key"]
+paths = ["electron/libsecret\\.ts"]
+
+# The YouTube web-client API key in the YouTube session / po-token code
+# is the public client key that ships in every YouTube web client; it
+# identifies the client application, it is not a private credential and
+# there is nothing to rotate. Paths cover both the pre-restructure
+# locations (which still exist in git history) and the current ones.
+[[allowlists]]
+description = "public YouTube web-client API key in the YouTube session and po-token code (client identifier shipped in every YouTube client)"
+rules = ["generic-api-key"]
+paths = [
+  "electron/youtube/web-minter\\.ts",
+  "electron/youtube/tv-session\\.ts",
+  "electron/youtube/potoken\\.ts",
+  "electron/youtube/potoken-preload\\.ts",
+  "electron/potoken-preload\\.ts",
+  "src/shared/media/innertube/poTokenMinter\\.ts",
+]
+
+# Visitor-data test fixtures: recorded sample values used by the session
+# tests, not live session data. Paths cover the pre-restructure location
+# in git history and the current one.
+[[allowlists]]
+description = "recorded visitor-data sample values in the session test fixtures"
+paths = [
+  "packages/ytmusic/test/visitorData\\.test\\.ts",
+  "src/shared/youtube/session/visitorData\\.test\\.ts",
+]
+
+# The Discord client ID in the Discord RPC test is a public application
+# identifier (it is visible to anyone who sees the rich-presence
+# activity), not a secret.
+[[allowlists]]
+description = "public Discord application client ID in electron/discord.test.ts"
+paths = ["electron/discord\\.test\\.ts"]

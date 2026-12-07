@@ -9,10 +9,18 @@ import { isLocalTrackId } from "@/shared/media/local";
 import { isSavedTrack } from "@/shared/media/saved";
 import { pitchShifter } from "./pitchShifter";
 import { FLAT_EQ, isEqActive } from "./equalizer";
+import {
+  applyAudioSink,
+  evaluateOutputChange,
+  listAudioOutputDevices,
+  SYSTEM_DEFAULT_DEVICE_ID,
+  type AudioOutputSnapshot,
+} from "./audioOutput";
 import { resolvePlaybackStream, type PlaybackStream } from "./streamResolver";
-import { logNowPlaying } from "./nowPlayingLog";
 import { nextTrackForSongFade, songFadeWindowMs } from "./songFade";
 import { crossfadeGains } from "./crossfade";
+import { logNowPlaying, getStreamOrigin } from "./nowPlayingLog";
+import type { PlaybackSource } from "./playbackStream";
 import {
   downloadAudioBytes,
   isBotCheckError,
@@ -20,7 +28,46 @@ import {
   isYoutubeSignedIn,
   prefersSignInPrompt,
   requestYoutubeSignIn,
+  toVideoId,
 } from "@/shared/youtube";
+
+export interface PlayerNerdStats {
+  trackId: string | null;
+  videoId: string | null;
+  source: PlaybackSource | "cache" | null;
+  clientName: string | null;
+  tvAuth: boolean;
+  youtubeSignedIn: boolean;
+  standIn: boolean;
+  fromCache: boolean;
+  cacheBytes: number | null;
+  mimeType: string | null;
+  codec: string | null;
+  bitrate: number | null;
+  itag: number | null;
+  contentLength: number | null;
+  requestedAtMs: number | null;
+  ttfbMs: number;
+  expiresAtMs: number | null;
+  recoveryAttempts: number;
+  currentTimeSec: number;
+  durationSec: number;
+  readyState: number;
+  networkState: number;
+  bufferedStartSec: number;
+  bufferedEndSec: number;
+  bufferAheadSec: number;
+  volume: number;
+  playbackRate: number;
+  pitchSemitones: number;
+  isPitchLinked: boolean;
+  isEqEnabled: boolean;
+  isReverbEnabled: boolean;
+  audioOutputDeviceId: string;
+  audioContextState: AudioContextState | "bypass";
+  audioContextSampleRate: number | null;
+  isBlobUrl: boolean;
+}
 
 // error recovery tuning (see the audio "error" handler)
 const RECOVERY_HOLD_MS = 3000;
@@ -87,6 +134,7 @@ export class PlayerRuntime {
   private isResetting = false;
   private fadeTimer: ReturnType<typeof setTimeout> | null = null;
   private loadStartTime = 0;
+  private ttfbMs = 0;
   private activePlayPromise: Promise<void> | null = null;
   private activeBlobUrl: string | null = null;
   private releaseActiveStream: (() => void) | null = null;
@@ -132,14 +180,37 @@ export class PlayerRuntime {
   private crossfadeTimer: ReturnType<typeof setTimeout> | null = null;
   private crossfadeAbort: AbortController | null = null;
   private crossfadeGeneration = 0;
+  private lastOutputSnapshot: AudioOutputSnapshot | null = null;
+  private deviceChangeTimer: ReturnType<typeof setTimeout> | null = null;
+  private streamMeta: {
+    trackId: string;
+    videoId: string | null;
+    source: PlaybackSource | "cache";
+    clientName: string | null;
+    tvAuth: boolean;
+    standIn: boolean;
+    fromCache: boolean;
+    cacheBytes: number | null;
+    mimeType: string | null;
+    codec: string | null;
+    bitrate: number | null;
+    itag: number | null;
+    contentLength: number | null;
+    requestedAtMs: number;
+  } | null = null;
   public onEnded?: () => void;
   public onError?: (info: { trackId: string; message: string }) => void;
 
   constructor() {
-    const win = typeof window !== "undefined" ? (window as any) : null;
-    let audio = (win?.__liner_audio ||
-      (typeof document !== "undefined" &&
-        document.getElementById("liner-audio"))) as HTMLAudioElement | null;
+    const win =
+      typeof window !== "undefined"
+        ? (window as Window & { __liner_audio?: HTMLAudioElement })
+        : null;
+    let audio =
+      win?.__liner_audio ||
+      (typeof document !== "undefined"
+        ? (document.getElementById("liner-audio") as HTMLAudioElement | null)
+        : null);
     if (!audio) {
       audio = new Audio();
       audio.id = "liner-audio";
@@ -160,6 +231,7 @@ export class PlayerRuntime {
     this.audio.volume = Math.min(1, Math.max(0, initialVolume));
     this.applyPlaybackRateAndPitch();
     pitchShifter.setUserVolume(initialVolume, this.audio);
+    void this.applyOutputDevice(usePlayerStore.getState().audioOutputDeviceId);
     log("cyan", "boot", `volume ${initialVolume}`);
 
     usePlayerStore.subscribe((state, prevState) => {
@@ -182,6 +254,9 @@ export class PlayerRuntime {
           }
         }
       }
+      if (state.audioOutputDeviceId !== prevState.audioOutputDeviceId) {
+        void this.applyOutputDevice(state.audioOutputDeviceId);
+      }
       if (
         state.playbackRate !== prevState.playbackRate ||
         state.isPitchLinked !== prevState.isPitchLinked ||
@@ -202,17 +277,47 @@ export class PlayerRuntime {
     log("green", "boot", "player runtime initialized");
   }
 
+  private async applyOutputDevice(deviceId: string) {
+    const target = deviceId || SYSTEM_DEFAULT_DEVICE_ID;
+    pitchShifter.setPreferredSinkId(target);
+    const result = await applyAudioSink(
+      this.audio,
+      pitchShifter.getContext(),
+      target,
+    );
+    if (
+      result.fellBackToDefault &&
+      usePlayerStore.getState().audioOutputDeviceId !== SYSTEM_DEFAULT_DEVICE_ID
+    ) {
+      usePlayerStore
+        .getState()
+        .setAudioOutputDeviceId(SYSTEM_DEFAULT_DEVICE_ID);
+    }
+  }
+
   private setupDeviceChangeListener() {
     if (typeof navigator === "undefined" || !navigator.mediaDevices) return;
 
-    let initial = true;
-    const onDeviceChange = () => {
-      if (initial) {
-        initial = false;
-        return;
+    const handleChange = async () => {
+      const next = await listAudioOutputDevices();
+      const selected = usePlayerStore.getState().audioOutputDeviceId;
+      const { shouldPause, fallbackToDefault } = evaluateOutputChange(
+        this.lastOutputSnapshot,
+        next,
+        selected,
+      );
+      this.lastOutputSnapshot = next;
+
+      if (fallbackToDefault) {
+        usePlayerStore
+          .getState()
+          .setAudioOutputDeviceId(SYSTEM_DEFAULT_DEVICE_ID);
+        await this.applyOutputDevice(SYSTEM_DEFAULT_DEVICE_ID);
       }
-      if (!usePlayerStore.getState().pauseOnDeviceChange) return;
+
       if (
+        shouldPause &&
+        usePlayerStore.getState().pauseOnDeviceChange &&
         !this.audio.paused &&
         usePlayerStore.getState().status === "playing"
       ) {
@@ -220,10 +325,20 @@ export class PlayerRuntime {
       }
     };
 
+    const onDeviceChange = () => {
+      if (this.deviceChangeTimer) {
+        clearTimeout(this.deviceChangeTimer);
+      }
+      this.deviceChangeTimer = setTimeout(() => {
+        this.deviceChangeTimer = null;
+        void handleChange();
+      }, 150);
+    };
+
     try {
       navigator.mediaDevices.addEventListener("devicechange", onDeviceChange);
-      void navigator.mediaDevices.enumerateDevices().then(() => {
-        initial = false;
+      void listAudioOutputDevices().then((snapshot) => {
+        this.lastOutputSnapshot = snapshot;
       });
     } catch {
       // ignore unsupported environments
@@ -559,8 +674,6 @@ export class PlayerRuntime {
       this.audio.playbackRate = targetRate;
       this.audio.defaultPlaybackRate = targetRate;
       this.audio.preservesPitch = targetPreserves;
-      (this.audio as any).mozPreservesPitch = targetPreserves;
-      (this.audio as any).webkitPreservesPitch = targetPreserves;
     } catch {
       // Audio element not initialized or properties unsupported
     }
@@ -1487,9 +1600,7 @@ export class PlayerRuntime {
     this.backgroundCacheAbortController = bgCacheController;
 
     const store = usePlayerStore.getState();
-    if (!store.keepSpeedAcrossTracks && this.currentTrackId !== track.id) {
-      store.resetSpeedAndPitch();
-    }
+    store.applyTrackAudioSettings(track.id, this.currentTrackId !== track.id);
     this.currentTrackId = track.id;
     this.loadStartTime = performance.now();
     this.updateMediaSessionMetadata(track);
@@ -1520,6 +1631,24 @@ export class PlayerRuntime {
       }
 
       if (cachedAudio && isValidCachedBlob) {
+        const origin = getStreamOrigin(track.id);
+        this.ttfbMs = Math.round(performance.now() - this.loadStartTime);
+        this.streamMeta = {
+          trackId: track.id,
+          videoId: origin?.resolvedVideoId ?? toVideoId(track.id),
+          source: origin?.source ?? "cache",
+          clientName: origin?.clientName ?? null,
+          tvAuth: origin?.tvAuth ?? false,
+          standIn: origin?.standIn ?? false,
+          fromCache: true,
+          cacheBytes: cachedAudio.byteSize ?? cachedAudio.blob.size,
+          mimeType: origin?.mimeType ?? (cachedAudio.blob.type || null),
+          codec: origin?.codec ?? null,
+          bitrate: origin?.bitrate ?? null,
+          itag: origin?.itag ?? null,
+          contentLength: cachedAudio.byteSize ?? cachedAudio.blob.size,
+          requestedAtMs: origin?.requestedAtMs ?? Date.now(),
+        };
         this.currentSessionExpiresAt = null;
         void linerDb.putTrack(track);
         const blobUrl = URL.createObjectURL(cachedAudio.blob);
@@ -1571,6 +1700,7 @@ export class PlayerRuntime {
         return;
       }
 
+      const streamRequestedAtMs = Date.now();
       const stream = await resolvePlaybackStream(track, controller.signal, {
         progressive: true,
       });
@@ -1587,6 +1717,22 @@ export class PlayerRuntime {
 
       const streamCodec = stream.codec;
       const streamBitrate = stream.bitrate;
+      this.streamMeta = {
+        trackId: track.id,
+        videoId: stream.resolvedVideoId ?? toVideoId(track.id),
+        source: stream.source ?? "youtube",
+        clientName: stream.clientName ?? null,
+        tvAuth: Boolean(stream.tvAuth),
+        standIn: Boolean(stream.standIn),
+        fromCache: false,
+        cacheBytes: null,
+        mimeType: stream.mimeType || null,
+        codec: stream.codec || null,
+        bitrate: stream.bitrate || null,
+        itag: stream.itag ?? null,
+        contentLength: stream.contentLength ?? stream.blob?.size ?? null,
+        requestedAtMs: streamRequestedAtMs,
+      };
       this.currentSessionExpiresAt = stream.expiresAtMs;
       log("cyan", "playback", `resolved stream for ${track.title}`);
       this.releaseStream();
@@ -1854,6 +2000,82 @@ export class PlayerRuntime {
       `${Math.round(bytes.byteLength / 1024)} KB in ${Math.round(performance.now() - startedAt)}ms (${stream.contentLength ? "chunked" : "single request"})`,
     );
     return new Blob([bytes], { type: mimeType });
+  }
+
+  public getNerdStats(): PlayerNerdStats {
+    const store = usePlayerStore.getState();
+    const track = store.currentTrack;
+    const meta =
+      this.streamMeta && (!track || this.streamMeta.trackId === track.id)
+        ? this.streamMeta
+        : null;
+    const currentTimeSec = Number.isFinite(this.audio.currentTime)
+      ? this.audio.currentTime
+      : 0;
+    const durationSec = Number.isFinite(this.audio.duration)
+      ? this.audio.duration
+      : (store.durationMs || 0) / 1000;
+
+    let bufferedStartSec = 0;
+    let bufferedEndSec = 0;
+    let bufferAheadSec = 0;
+    try {
+      const ranges = this.audio.buffered;
+      if (ranges && ranges.length > 0) {
+        bufferedStartSec = ranges.start(0);
+        bufferedEndSec = ranges.end(ranges.length - 1);
+        for (let i = 0; i < ranges.length; i += 1) {
+          const start = ranges.start(i);
+          const end = ranges.end(i);
+          if (currentTimeSec >= start - 0.25 && currentTimeSec <= end + 0.25) {
+            bufferAheadSec = Math.max(0, end - currentTimeSec);
+            break;
+          }
+        }
+      }
+    } catch {
+      // ignore invalid buffered ranges
+    }
+
+    const ctx = pitchShifter.getContext();
+
+    return {
+      trackId: track?.id ?? this.currentTrackId,
+      videoId: meta?.videoId ?? (track?.id ? toVideoId(track.id) : null),
+      source: meta?.source ?? null,
+      clientName: meta?.clientName ?? null,
+      tvAuth: meta?.tvAuth ?? false,
+      youtubeSignedIn: isYoutubeSignedIn(),
+      standIn: meta?.standIn ?? false,
+      fromCache: meta?.fromCache ?? false,
+      cacheBytes: meta?.cacheBytes ?? null,
+      mimeType: meta?.mimeType ?? null,
+      codec: meta?.codec ?? null,
+      bitrate: meta?.bitrate ?? null,
+      itag: meta?.itag ?? null,
+      contentLength: meta?.contentLength ?? null,
+      requestedAtMs: meta?.requestedAtMs ?? null,
+      ttfbMs: this.ttfbMs,
+      expiresAtMs: this.currentSessionExpiresAt,
+      recoveryAttempts: this.recoveryAttempts,
+      currentTimeSec,
+      durationSec,
+      readyState: this.audio.readyState,
+      networkState: this.audio.networkState,
+      bufferedStartSec,
+      bufferedEndSec,
+      bufferAheadSec,
+      volume: store.volume,
+      playbackRate: store.playbackRate,
+      pitchSemitones: store.pitchSemitones,
+      isPitchLinked: store.isPitchLinked,
+      isEqEnabled: store.isEqEnabled,
+      isReverbEnabled: store.isReverbEnabled,
+      audioOutputDeviceId: store.audioOutputDeviceId,
+      audioContextState: ctx ? ctx.state : "bypass",
+      audioContextSampleRate: ctx ? ctx.sampleRate : null,
+      isBlobUrl: Boolean(this.activeBlobUrl),
+    };
   }
 
   private cacheAudioInBackground(

@@ -1,5 +1,5 @@
 import { mediaUrl, toClientTrack, toMaxQualityAvatarUrl } from "@/shared/api";
-import type { ApiSearchItem } from "@/shared/api";
+import type { MixedSearchAllItem } from "../hooks/useSearchAll";
 import type { Track } from "@/shared/types";
 import { isSoundCloudCatalogId } from "@/shared/media/soundcloud";
 
@@ -10,7 +10,8 @@ import { isSoundCloudCatalogId } from "@/shared/media/soundcloud";
 // page as it did in the overlay, and when the overlay retires at
 // integration this file is the one surviving copy.
 
-export type SearchRowKind = "track" | "artist" | "album" | "playlist";
+export type SearchRowKind =
+  "track" | "artist" | "album" | "playlist" | "profile";
 
 export interface SearchRowItem {
   [key: string]: any;
@@ -26,7 +27,9 @@ function coverOf(item: { cover?: { url: string }; coverUrl?: string }): string {
 }
 
 /** useSearchAll's mixed results, normalised for the page's blocks. */
-export function mapSearchAllItems(items: ApiSearchItem[]): SearchRowItem[] {
+export function mapSearchAllItems(
+  items: MixedSearchAllItem[],
+): SearchRowItem[] {
   return items.map((item: any) => {
     const coverUrl = coverOf(item);
     if (item.type === "track") {

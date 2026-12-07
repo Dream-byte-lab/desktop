@@ -63,7 +63,7 @@ afterEach(() => {
 });
 
 describe("runClientImport", () => {
-  it("auto-approves confident matches and leaves the rest out of the playlist", async () => {
+  it("auto-approves confident matches and lists the rest as not found", async () => {
     mocks.parseImportSource.mockResolvedValue(spotifyPlaylist);
     mocks.searchRaw.mockImplementation(async (query: string) =>
       query.toLowerCase().includes("blinding")
@@ -81,7 +81,14 @@ describe("runClientImport", () => {
       "4NRXx6U8ABQ",
     ]);
     expect(outcome.result).toEqual({ total: 2, imported: 1, skipped: 1 });
-    expect(outcome.reviewItems).toEqual([]);
+    // a match with no candidate is a named failure, not a review item
+    expect(outcome.reviewItems).toHaveLength(0);
+    expect(outcome.failedTracks).toEqual([
+      {
+        sourceTrack: expect.objectContaining({ sourceId: "sp2" }),
+        reason: "no_catalog_candidates",
+      },
+    ]);
     expect(progress[progress.length - 1]).toBe(2);
   });
 
@@ -234,25 +241,58 @@ describe("finalizeImportedPlaylist", () => {
     artists: [{ id: "UC1", name: "Rick Astley" }],
     durationMs: 213_000,
   };
-  const playlist = { id: "pl_1", title: "Mine", isPublic: false } as Awaited<
+  const playlist = { id: "pl_1", title: "Mine" } as Awaited<
     ReturnType<typeof api.createPlaylist>
   >;
 
   it("saves all matched tracks in one bulk request, deduplicated", async () => {
     vi.spyOn(api, "createPlaylist").mockResolvedValue(playlist);
-    const bulk = vi
-      .spyOn(api, "addPlaylistTrackSnapshots")
-      .mockResolvedValue({ items: [], added: 1, rejected: 0 });
+    const bulk = vi.spyOn(api, "addPlaylistTracks").mockResolvedValue({
+      added: 1,
+      duplicates: 0,
+      rejected: 0,
+      overLimit: 0,
+      playlist: { ...playlist, trackCount: 1 },
+    });
 
     await expect(
       finalizeImportedPlaylist("Mine", undefined, [track, track]),
-    ).resolves.toEqual({ playlistId: "pl_1", saved: 1, failedTracks: [] });
-    expect(bulk).toHaveBeenCalledWith("pl_1", [track]);
+    ).resolves.toEqual({
+      playlistId: "pl_1",
+      saved: 1,
+      failedTracks: [],
+      overLimit: 0,
+    });
+    expect(bulk).toHaveBeenCalledWith("pl_1", [track.id]);
   });
 
-  it("falls back to per-track adds with snapshots when the bulk endpoint is missing", async () => {
+  it("reports the tracks the playlist limit left out", async () => {
     vi.spyOn(api, "createPlaylist").mockResolvedValue(playlist);
-    vi.spyOn(api, "addPlaylistTrackSnapshots").mockRejectedValue(
+    vi.spyOn(api, "addPlaylistTracks").mockResolvedValue({
+      added: 1,
+      duplicates: 0,
+      rejected: 0,
+      overLimit: 2,
+      playlist: { ...playlist, trackCount: 1 },
+    });
+    const others = [
+      { ...track, id: "aaaaaaaaaaa" },
+      { ...track, id: "bbbbbbbbbbb" },
+    ];
+
+    await expect(
+      finalizeImportedPlaylist("Mine", undefined, [track, ...others]),
+    ).resolves.toEqual({
+      playlistId: "pl_1",
+      saved: 1,
+      failedTracks: [],
+      overLimit: 2,
+    });
+  });
+
+  it("falls back to per-track saving when the bulk request fails", async () => {
+    vi.spyOn(api, "createPlaylist").mockResolvedValue(playlist);
+    vi.spyOn(api, "addPlaylistTracks").mockRejectedValue(
       new ApiError(404, "Not Found"),
     );
     const single = vi
@@ -263,14 +303,19 @@ describe("finalizeImportedPlaylist", () => {
 
     await expect(
       finalizeImportedPlaylist("Mine", undefined, [track]),
-    ).resolves.toEqual({ playlistId: "pl_1", saved: 1, failedTracks: [] });
-    expect(single).toHaveBeenCalledWith("pl_1", track.id, track);
+    ).resolves.toEqual({
+      playlistId: "pl_1",
+      saved: 1,
+      failedTracks: [],
+      overLimit: 0,
+    });
+    expect(single).toHaveBeenCalledWith("pl_1", track.id);
   });
 
   it("survives a bulk failure and a bad song, naming what could not be saved", async () => {
     const badTrack = { ...track, id: "bad_id", title: "Unsavable" };
     vi.spyOn(api, "createPlaylist").mockResolvedValue(playlist);
-    vi.spyOn(api, "addPlaylistTrackSnapshots").mockRejectedValue(
+    vi.spyOn(api, "addPlaylistTracks").mockRejectedValue(
       new ApiError(500, "Server Error"),
     );
     vi.spyOn(api, "addPlaylistTrack").mockImplementation(
@@ -286,6 +331,7 @@ describe("finalizeImportedPlaylist", () => {
       playlistId: "pl_1",
       saved: 1,
       failedTracks: [badTrack],
+      overLimit: 0,
     });
   });
 });

@@ -14,6 +14,7 @@ export {
 export { default as MenuSelect, type MenuSelectProps } from "./MenuSelect";
 export { default as Notch, type NotchProps } from "./Notch";
 export { default as TextInput, type TextInputProps } from "./TextInput";
+export { SegmentedControl } from "./SegmentedControl";
 export {
   default as ToggleSwitch,
   type ToggleSwitchProps,
@@ -22,6 +23,8 @@ export {
   ToastProvider,
   useToast,
   showToast,
+  dismissToast,
+  TOAST_PERSISTENT,
   type ToastOptions,
   type ToastVariant,
   type ToastAction,
@@ -65,15 +68,22 @@ export {
 export {
   default as EntityHero,
   HERO_TITLE_CLASS,
+  HERO_CHIP_CLASS,
   HERO_SUBTITLE_CLASS,
   HeroSubtitle,
-  HERO_CHIP_CLASS,
+  HeroMeta,
   HERO_BUTTON_CLASS,
   HERO_GLASS_BUTTON_CLASS,
   HERO_GLASS_CLASS,
   type EntityHeroProps,
 } from "./EntityHero";
 export { default as EntityHeroSkeleton } from "./EntityHeroSkeleton";
+export {
+  default as CoverBanner,
+  CoverBannerSkeleton,
+  BANNER_TITLE_CLASS,
+  type CoverBannerProps,
+} from "./CoverBanner";
 export { default as Slider, type SliderProps } from "./Slider";
 export { default as GlobalTooltip } from "./GlobalTooltip";
 export {
@@ -116,3 +126,4 @@ export {
   ImmersiveLayout,
   type ImmersiveLayoutProps,
 } from "./layouts";
+export { OverlayScrollbar, overlayScrollbar } from "./OverlayScrollbar";

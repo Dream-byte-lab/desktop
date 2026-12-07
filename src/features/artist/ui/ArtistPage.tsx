@@ -1,4 +1,5 @@
 import { useSearchParams } from "react-router-dom";
+import PlayIcon from "@/shared/ui/PlayIcon";
 import {
   useEffect,
   useState,
@@ -8,7 +9,6 @@ import {
   useMemo,
 } from "react";
 import {
-  PlayFill,
   NewFolderLine,
   FolderCheckFill,
   ShareForwardLine,
@@ -16,37 +16,54 @@ import {
 import { LuShuffle } from "react-icons/lu";
 import Button from "@/shared/ui/Button";
 import SongCardWithMenu from "@/features/player/ui/SongCardWithMenu";
-import AlbumCard from "@/features/collection/ui/AlbumCard";
+import AlbumCard, {
+  type AlbumCardProps,
+} from "@/features/collection/ui/AlbumCard";
+import { useSongMenuItems } from "@/features/player/hooks/useSongMenuItems";
 import ReleaseCard from "@/features/collection/ui/ReleaseCard";
 import ScrollableRow from "@/shared/ui/ScrollableRow";
-import CoverImage from "@/features/covers/ui/CoverImage";
 import { preloadCoverArt } from "@/features/covers/lib/coverArt";
 import { playerEngine } from "@/features/player";
 import { AnimatePresence, motion } from "framer-motion";
 import type { Track } from "@/shared/types";
 import {
-  useToast,
-  EntityHero,
-  HERO_TITLE_CLASS,
   HERO_SUBTITLE_CLASS,
   HERO_BUTTON_CLASS,
   HERO_GLASS_BUTTON_CLASS,
+  overlayScrollbar,
 } from "@/shared/ui";
-import { usePageBackdrop } from "@/shared/lib";
 import { useTranslation } from "@/languages";
 import { useModalStore } from "@/features/library";
-import { buildShareUrl } from "@/shared/utils/share";
+import { openShare } from "@/features/share/store/shareStore";
 import { useExternalItems } from "@/features/library/hooks";
 import ArtistAboutText from "./ArtistAboutText";
+import ArtistLink from "./ArtistLink";
+import ArtistBanner from "./ArtistBanner";
 import ArtistProfileModal from "./ArtistProfileModal";
 import ArtistPageSkeleton from "./ArtistPageSkeleton";
+import LatestReleaseCard from "./LatestReleaseCard";
 import { useArtist } from "../hooks/useArtist";
+
+function ArtistAlbumCard({
+  artist,
+  ...album
+}: AlbumCardProps & { artist: string }) {
+  const menuItems = useSongMenuItems({
+    id: album.id,
+    title: album.title,
+    artists: artist,
+    coverUrl: album.coverUrl,
+    searchType: "album",
+    totalTracks: album.trackCount,
+  });
+  return <AlbumCard {...album} menuItems={menuItems} />;
+}
 
 function VerifiedBadge() {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="h-[22px] w-[22px] shrink-0 text-[#1d9bf0]"
+      className="h-[32px] w-[32px] shrink-0 translate-y-[3px] text-[#1d9bf0]"
       fill="currentColor"
       aria-label="Verified"
     >
@@ -60,6 +77,12 @@ function VerifiedBadge() {
   );
 }
 
+// play counts as youtube music writes them: 3.7M, 1.6B
+const PLAYS_FORMAT = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
 function formatDuration(durationMs?: number): string | undefined {
   if (!durationMs) return undefined;
   const mins = Math.floor(durationMs / 60000);
@@ -69,13 +92,28 @@ function formatDuration(durationMs?: number): string | undefined {
   return `${mins}:${secs}`;
 }
 
+function releaseYear(release?: { releaseDate?: string }): number {
+  return Number(release?.releaseDate) || 0;
+}
+
+// the first release of the newest year: only the year is known, so within a year the
+// catalog's own order (newest first) decides; releases without a year are skipped
+function newestRelease<T extends { releaseDate?: string }>(
+  releases: T[],
+): T | undefined {
+  return releases.reduce<T | undefined>(
+    (best, release) =>
+      releaseYear(release) > releaseYear(best) ? release : best,
+    undefined,
+  );
+}
+
 function ArtistContent() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [searchParams] = useSearchParams();
   const id = searchParams.get("id");
 
   const { data, loading } = useArtist(id);
-  usePageBackdrop(data?.coverUrl);
   const [showAllTracks, setShowAllTracks] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [imagesLoaded, setImagesLoaded] = useState(() => !loading && !!data);
@@ -131,6 +169,15 @@ function ArtistContent() {
     };
   }, [loading, data, urlsToPreload]);
 
+  // an album wins a tie with a single of the same year
+  const latestRelease = useMemo(() => {
+    if (!data) return null;
+    const album = newestRelease(data.albums);
+    const single = newestRelease(data.singles);
+    if (single && releaseYear(single) > releaseYear(album)) return single;
+    return album ? { ...album, releaseType: "album" as const } : null;
+  }, [data]);
+
   const isReady = !loading && !!data && imagesLoaded;
 
   useEffect(() => {
@@ -165,8 +212,6 @@ function ArtistContent() {
     void playerEngine.playShuffled(data.tracks, data.title, data.coverUrl);
   }, [data]);
 
-  const { toast } = useToast();
-
   const handleSaveToLibrary = () => {
     if (!data || !id) return;
     const decoded = decodeURIComponent(id);
@@ -188,12 +233,13 @@ function ArtistContent() {
   };
 
   const handleShare = () => {
-    if (typeof navigator !== "undefined" && navigator.clipboard && decodedId) {
-      navigator.clipboard.writeText(buildShareUrl("artist", decodedId));
-      toast(t("common.link_copied"), "checkmark", {
-        description: data?.title || undefined,
-      });
-    }
+    if (!decodedId) return;
+    openShare({
+      kind: "artist",
+      itemId: decodedId,
+      title: data?.title ?? "",
+      artworkUrl: data?.coverUrl,
+    });
   };
 
   if (!loading && !data) {
@@ -221,6 +267,51 @@ function ArtistContent() {
   const iconButtonClass = `${HERO_BUTTON_CLASS} ${HERO_GLASS_BUTTON_CLASS} !w-[52px] !p-0 text-text-primary`;
   const sectionTitleClass = "text-[22px] font-[500] text-text-primary m-0";
 
+  // the second line of a song on its artist's page: who else is on it and how often it was played
+  // ("with rizza, 3.7M plays"); the plain artists when the catalog shows neither
+  const trackSubtitle = (track: Track) => {
+    if (!data) return undefined;
+    const pageArtist = data.title.trim().toLowerCase();
+    const featured = (track.artistList ?? []).filter(
+      (artist) =>
+        artist.name.trim() &&
+        artist.id !== decodedId &&
+        artist.name.trim().toLowerCase() !== pageArtist,
+    );
+    const plays =
+      track.plays !== undefined
+        ? t("artist.plays", { count: PLAYS_FORMAT.format(track.plays) })
+        : undefined;
+    if (featured.length === 0 && !plays) return undefined;
+    return (
+      <>
+        {featured.length > 0 && (
+          <>
+            <span className="shrink-0 whitespace-pre">
+              {t("artist.featuring")}{" "}
+            </span>
+            <ArtistLink
+              name={featured.map((artist) => artist.name).join(", ")}
+              artistList={featured}
+              className="text-text-secondary"
+            />
+            {plays && <span className="shrink-0 whitespace-pre">, </span>}
+          </>
+        )}
+        {plays && (
+          <span
+            className="shrink-0 whitespace-nowrap"
+            title={t("artist.plays", {
+              count: new Intl.NumberFormat(locale).format(track.plays ?? 0),
+            })}
+          >
+            {plays}
+          </span>
+        )}
+      </>
+    );
+  };
+
   const renderTrack = (track: Track) =>
     data && (
       <SongCardWithMenu
@@ -233,6 +324,7 @@ function ArtistContent() {
         coverUrl={track.coverUrl || data.coverUrl}
         duration={formatDuration(track.durationMs)}
         durationMs={track.durationMs}
+        subtitle={trackSubtitle(track)}
         explicit={track.explicit}
         onPlay={() =>
           playerEngine.playTrack(track, data.tracks, data.title, data.coverUrl)
@@ -252,33 +344,20 @@ function ArtistContent() {
             <div
               ref={scrollRef}
               data-no-window-drag
-              className="relative z-10 h-full w-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain box-border pt-(--page-inset-top) pb-(--page-inset-bottom)"
+              {...overlayScrollbar(data.tracks.length)}
+              className="relative z-10 h-full w-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain box-border pb-(--page-inset-bottom)"
               style={{ willChange: "scroll-position" }}
             >
-              <div className="pl-[16px] pr-[12px] pt-[8px]" data-no-window-drag>
-                <EntityHero
-                  contentClassName="self-stretch justify-center pt-0 pb-[8px]"
-                  actionsClassName="mt-[14px]"
-                  coverClassName="h-[144px] w-[144px] rounded-full bg-border-alpha-14"
-                  cover={
-                    data.coverUrl ? (
-                      <CoverImage
-                        src={data.coverUrl}
-                        alt={data.title}
-                        fill
-                        sizes="180px"
-                        className="object-cover"
-                        draggable={false}
-                      />
-                    ) : (
-                      <span className="text-[56px] font-[700] text-border-alpha-33">
-                        {data.title.charAt(0)}
-                      </span>
-                    )
-                  }
+              <div>
+                <ArtistBanner
+                  scrollRef={scrollRef}
+                  imageUrl={data.coverUrl}
+                  alt={data.title}
                   title={
                     <div className="flex items-center gap-[8px] min-w-0">
-                      <h1 className={HERO_TITLE_CLASS}>{data.title}</h1>
+                      <h1 className="font-roboto-flex-heading m-0 text-[48px] leading-[1.05] tracking-[-0.03em] text-text-primary line-clamp-1">
+                        {data.title}
+                      </h1>
                       {data.verified ? <VerifiedBadge /> : null}
                     </div>
                   }
@@ -305,7 +384,7 @@ function ArtistContent() {
                         disabled={data.tracks.length === 0}
                         className={`${HERO_BUTTON_CLASS} px-[22px]`}
                       >
-                        <PlayFill size={16} />
+                        <PlayIcon size={16} />
                         <span>{t("artist.play")}</span>
                       </Button>
                       <Button
@@ -363,10 +442,24 @@ function ArtistContent() {
                       </Button>
                     </>
                   }
+                  aside={
+                    latestRelease && (
+                      <LatestReleaseCard
+                        id={latestRelease.id}
+                        title={latestRelease.title}
+                        artist={data.title}
+                        coverUrl={latestRelease.coverUrl}
+                        releaseType={latestRelease.releaseType}
+                        year={latestRelease.releaseDate}
+                        trackCount={latestRelease.totalTracks}
+                        explicit={latestRelease.explicit}
+                      />
+                    )
+                  }
                 />
               </div>
 
-              <div className="relative z-10 pl-[16px] pr-[12px] pt-[28px]">
+              <div className="relative z-10 px-[24px] pt-[28px]">
                 <div className="flex flex-col gap-[40px]">
                   <section id="artist-tracks-section">
                     <div className="flex items-center justify-between mb-[16px]">
@@ -424,8 +517,9 @@ function ArtistContent() {
                         className="flex w-full gap-[16px] overflow-x-auto pb-[24px]"
                       >
                         {data.albums.map((album) => (
-                          <AlbumCard
+                          <ArtistAlbumCard
                             key={album.id}
+                            artist={data.title}
                             id={album.id}
                             title={album.title}
                             coverUrl={album.coverUrl}
@@ -489,10 +583,7 @@ function ArtistContent() {
           onClose={() => setIsProfileModalOpen(false)}
           name={data.title}
           verified={data.verified}
-          geniusImageUrl={data.geniusImageUrl}
           fallbackImageUrl={data.coverUrl}
-          geniusUsername={data.geniusUsername}
-          geniusAka={data.geniusAka}
           bio={data.description}
         />
       )}

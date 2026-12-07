@@ -411,7 +411,7 @@ export default function AppFrame({ children }: AppFrameProps) {
                     className="pointer-events-auto absolute top-(--page-inset-top) bottom-(--floating-inset-bottom) right-0 z-[50]"
                     style={{ width: RIGHT_DRAWER_WIDTH }}
                   >
-                    <RightDrawer onClose={closeRightPanel} />
+                    <RightDrawer />
                   </motion.aside>
                 )}
               </AnimatePresence>

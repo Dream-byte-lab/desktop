@@ -16,7 +16,14 @@ import type {
   PartySearchRequest,
 } from "./liverave/types";
 import type { MainNetResult } from "./netdiag";
-import type { NetProbeResult } from "./netprobe/types";
+import type { OverlaySettings } from "./overlay";
+import type { DiscordRpcSettings, DiscordRpcStatePayload } from "./discord";
+import type { TouchBarAction, TouchBarStateUpdate } from "./touchbar";
+import type {
+  OverlayAction,
+  OverlayStatePayload,
+} from "../src/features/overlay/contracts";
+import type { NetProbeOptions, NetProbeResult } from "./netprobe/types";
 import type {
   LocalImportResult,
   LocalLibraryUsage,
@@ -38,7 +45,7 @@ export interface DiscordStatus {
 }
 
 export interface DeeplinkTarget {
-  type: "artist" | "album" | "playlist" | "track";
+  type: "artist" | "album" | "playlist" | "track" | "profile";
   id: string;
 }
 
@@ -87,6 +94,7 @@ export interface LinerElectronApi {
   onWindowRestored?: (cb: () => void) => () => void;
   onWindowMinimized?: (cb: () => void) => () => void;
   notePresence?: () => void;
+  warmOverlay?: () => void;
   dragStart: () => void;
   dragMove: (deltaX: number, deltaY: number) => void;
   dragEnd: () => void;
@@ -101,20 +109,11 @@ export interface LinerElectronApi {
     nonce?: string;
     error?: string;
   }>;
-  signMonitorRequest: (input: {
-    method: string;
-    path: string;
-    body?: string | null;
-    timestamp?: number;
-  }) => Promise<{
-    signature?: string;
-    timestamp?: number;
-    nonce?: string;
-    error?: string;
-  }>;
   syncServerTime: (dateHeaderOrMs: string | number) => Promise<number>;
+  setEdgeKey?: (key: string | null) => void;
   getServerTimeOffset: () => Promise<number>;
   signCoverUrl: (payload: string) => Promise<string>;
+  fetchCover?: (url: string) => Promise<string | null>;
   signRawPayload: (payload: number[] | Uint8Array) => Promise<string>;
   authSession?: {
     get: () => StoredAuthSession | null;
@@ -134,8 +133,9 @@ export interface LinerElectronApi {
     ) => Promise<StoredAuthSession | null>;
   };
   onDeeplink: (cb: (target: DeeplinkTarget) => void) => () => void;
+  takeDeeplink: () => Promise<DeeplinkTarget | null>;
   diagnoseNetwork: (hosts: string[]) => Promise<MainNetResult>;
-  probeNetwork: () => Promise<NetProbeResult>;
+  probeNetwork: (options?: NetProbeOptions) => Promise<NetProbeResult>;
   openDownloads: (customPath?: string) => Promise<boolean>;
   openExportFolder: (customPath?: string) => Promise<boolean>;
   setAppIcon: (
@@ -145,6 +145,27 @@ export interface LinerElectronApi {
   getAppVersion: () => Promise<string>;
   getCacheStats: () => Promise<ElectronCacheStats>;
   openCacheFolder: () => Promise<boolean>;
+  getStorageLocation: () => Promise<{
+    custom: boolean;
+    dir: string;
+    unavailable: boolean;
+    result: { ok: boolean; to: string | null } | null;
+  }>;
+  pickStorageLocation: () => Promise<{
+    status: string;
+    target: string | null;
+    bytes: number;
+    freeBytes: number | null;
+    existing: boolean;
+  }>;
+  planStorageReset: () => Promise<{
+    status: string;
+    target: string | null;
+    bytes: number;
+    freeBytes: number | null;
+    existing: boolean;
+  }>;
+  applyStorageLocation: (target: string | null) => Promise<string>;
   clearCoversCache: () => Promise<boolean>;
   clearAudioCache: (clearEntireDb?: boolean) => Promise<boolean>;
   clearHttpCache: () => Promise<boolean>;
@@ -162,59 +183,33 @@ export interface LinerElectronApi {
   ) => () => void;
   onUpdateDownloaded: (cb: (info: { version: string }) => void) => () => void;
   onUpdateError: (cb: (err: { message: string }) => void) => () => void;
-  // OTA Frontend Bundle Updater
-  bundleCheck: () => Promise<{
-    available: boolean;
-    manifest?: any;
-    reason?: string;
-  }>;
-  bundleDownloadAndInstall: (
-    manifest: any,
-  ) => Promise<{ success: boolean; error?: string }>;
-  bundleHotSwap: () => Promise<boolean>;
-  bundleRollback: () => Promise<boolean>;
-  bundleGetStatus: () => Promise<{
-    appVersion: string;
-    bundleVersion: string;
-    isOta: boolean;
-    sha256: string | null;
-    effectivePath: string;
-  }>;
-  onBundleAvailable: (cb: (manifest: any) => void) => () => void;
-  onBundleDownloadProgress: (
-    cb: (progress: {
-      percent: number;
-      transferred: number;
-      total: number;
-    }) => void,
-  ) => () => void;
-  onBundleReady: (cb: (state: any) => void) => () => void;
-  onBundleStamp: (cb: (line: string) => void) => () => void;
-  touchbarUpdateState: (state: any) => void;
-  onTouchBarAction: (cb: (action: any) => void) => () => void;
-  sendTouchBarAction: (action: any) => void;
-  getTouchBarInitialState: () => Promise<any>;
+  touchbarUpdateState: (state: TouchBarStateUpdate) => void;
+  onTouchBarAction: (cb: (action: TouchBarAction) => void) => () => void;
+  sendTouchBarAction: (action: TouchBarAction) => void;
+  getTouchBarInitialState: () => Promise<TouchBarStateUpdate | null>;
   onTouchBarRequestSync: (cb: () => void) => () => void;
-  overlayUpdateState: (state: any) => void;
+  overlayUpdateState: (state: OverlayStatePayload) => void;
   overlayReady?: () => void;
-  onOverlayAction: (cb: (action: any) => void) => () => void;
-  sendOverlayAction: (action: any) => void;
+  onOverlayAction: (cb: (action: OverlayAction) => void) => () => void;
+  sendOverlayAction: (action: OverlayAction) => void;
   toggleOverlay: () => Promise<boolean>;
   isOverlayOpen: () => Promise<boolean>;
   closeOverlay: () => void;
-  onOverlayState: (cb: (state: any) => void) => () => void;
-  getOverlayInitialState: () => Promise<any>;
-  updateOverlaySettings: (settings: any) => void;
+  onOverlayState: (cb: (state: OverlayStatePayload) => void) => () => void;
+  getOverlayInitialState: () => Promise<OverlayStatePayload | null>;
+  updateOverlaySettings: (settings: Partial<OverlaySettings>) => void;
   pauseOverlayShortcuts: (paused: boolean) => void;
   getShortcutStatus?: () => Promise<Record<string, string>>;
   onShortcutStatus?: (
     cb: (status: Record<string, string>) => void,
   ) => () => void;
-  onOverlaySettingsChanged: (cb: (settings: any) => void) => () => void;
+  onOverlaySettingsChanged: (
+    cb: (settings: Partial<OverlaySettings>) => void,
+  ) => () => void;
   onOverlayVisibility: (cb: (visible: boolean) => void) => () => void;
   setOverlayAuthenticated?: (authenticated: boolean) => void;
-  discordUpdateState: (state: any) => void;
-  discordUpdateSettings: (settings: any) => void;
+  discordUpdateState: (state: DiscordRpcStatePayload) => void;
+  discordUpdateSettings: (settings: Partial<DiscordRpcSettings>) => void;
   getDiscordStatus: () => Promise<DiscordStatus>;
   // liveRave party hosting (guest server in the main process)
   partyStart: () => Promise<PartyInfo>;
@@ -232,6 +227,11 @@ export interface LinerElectronApi {
     playerId: string,
     values: string[],
   ) => Promise<YoutubeSolveResult>;
+  /** runs youtubei.js's decipher snippet in the worker window, not in this renderer */
+  youtubePlayerEval: (
+    script: string,
+    env: { n: string; sp: string; sig: string },
+  ) => Promise<Record<string, string>>;
   localTracksList: () => Promise<LocalTrackRecord[]>;
   localTracksImport: (paths: string[]) => Promise<LocalImportResult>;
   localTracksPick: () => Promise<LocalImportResult | null>;
@@ -295,6 +295,7 @@ const api: LinerElectronApi = {
     };
   },
   notePresence: () => ipcRenderer.send("window:presence"),
+  warmOverlay: () => ipcRenderer.send("overlay:warm"),
   dragStart: () => {
     ipcRenderer.send("window:drag-start");
   },
@@ -305,13 +306,15 @@ const api: LinerElectronApi = {
     ipcRenderer.send("window:drag-end");
   },
   signRequest: (input) => ipcRenderer.invoke("signer:sign-request", input),
-  signMonitorRequest: (input) =>
-    ipcRenderer.invoke("signer:sign-monitor-request", input),
   syncServerTime: (dateHeaderOrMs) =>
     ipcRenderer.invoke("signer:sync-time", dateHeaderOrMs),
+  setEdgeKey: (key) => {
+    ipcRenderer.send("edge:set-key", key);
+  },
   getServerTimeOffset: () => ipcRenderer.invoke("signer:get-time-offset"),
   signCoverUrl: (payload) =>
     ipcRenderer.invoke("signer:sign-cover-url", payload),
+  fetchCover: (url) => ipcRenderer.invoke("covers:fetch-local", url),
   signRawPayload: (payload) =>
     ipcRenderer.invoke("signer:sign-raw-payload", payload),
   authSession: {
@@ -332,7 +335,7 @@ const api: LinerElectronApi = {
     set: (next) => ipcRenderer.invoke("youtube-auth:set-session", next),
   },
   diagnoseNetwork: (hosts) => ipcRenderer.invoke("net:diagnose", hosts),
-  probeNetwork: () => ipcRenderer.invoke("net:probe"),
+  probeNetwork: (options) => ipcRenderer.invoke("net:probe", options),
   openDownloads: () => ipcRenderer.invoke("shell:open-downloads"),
   openExportFolder: () => ipcRenderer.invoke("shell:open-export-folder"),
   setAppIcon: (dataUrl, options) =>
@@ -340,6 +343,11 @@ const api: LinerElectronApi = {
   getAppVersion: () => ipcRenderer.invoke("app:get-version"),
   getCacheStats: () => ipcRenderer.invoke("storage:get-cache-stats"),
   openCacheFolder: () => ipcRenderer.invoke("shell:open-cache-folder"),
+  getStorageLocation: () => ipcRenderer.invoke("storage:get-location"),
+  pickStorageLocation: () => ipcRenderer.invoke("storage:pick-location"),
+  planStorageReset: () => ipcRenderer.invoke("storage:plan-reset"),
+  applyStorageLocation: (target: string | null) =>
+    ipcRenderer.invoke("storage:apply-location", target),
   clearCoversCache: () => ipcRenderer.invoke("storage:clear-covers-cache"),
   clearAudioCache: (clearEntireDb?: boolean) =>
     ipcRenderer.invoke("storage:clear-audio-cache", clearEntireDb),
@@ -376,41 +384,7 @@ const api: LinerElectronApi = {
       ipcRenderer.removeListener("updater:error", listener);
     };
   },
-  // OTA Frontend Bundle Updater
-  bundleCheck: () => ipcRenderer.invoke("bundle:check"),
-  bundleDownloadAndInstall: (manifest) =>
-    ipcRenderer.invoke("bundle:download-and-install", manifest),
-  bundleHotSwap: () => ipcRenderer.invoke("bundle:hot-swap"),
-  bundleRollback: () => ipcRenderer.invoke("bundle:rollback"),
-  bundleGetStatus: () => ipcRenderer.invoke("bundle:get-status"),
-  onBundleAvailable: (cb) => {
-    const listener = (_event: unknown, manifest: any) => cb(manifest);
-    ipcRenderer.on("bundle:available", listener);
-    return () => {
-      ipcRenderer.removeListener("bundle:available", listener);
-    };
-  },
-  onBundleDownloadProgress: (cb) => {
-    const listener = (_event: unknown, progress: any) => cb(progress);
-    ipcRenderer.on("bundle:download-progress", listener);
-    return () => {
-      ipcRenderer.removeListener("bundle:download-progress", listener);
-    };
-  },
-  onBundleReady: (cb) => {
-    const listener = (_event: unknown, state: any) => cb(state);
-    ipcRenderer.on("bundle:ready", listener);
-    return () => {
-      ipcRenderer.removeListener("bundle:ready", listener);
-    };
-  },
-  onBundleStamp: (cb) => {
-    const listener = (_event: unknown, line: string) => cb(line);
-    ipcRenderer.on("bundle:stamp", listener);
-    return () => {
-      ipcRenderer.removeListener("bundle:stamp", listener);
-    };
-  },
+  takeDeeplink: () => ipcRenderer.invoke("deeplink:take"),
   onDeeplink: (cb) => {
     const listener = (_event: unknown, target: DeeplinkTarget) => cb(target);
     ipcRenderer.on("deeplink:open", listener);
@@ -422,7 +396,7 @@ const api: LinerElectronApi = {
     ipcRenderer.send("touchbar:update-state", state);
   },
   onTouchBarAction: (cb) => {
-    const listener = (_event: unknown, action: any) => cb(action);
+    const listener = (_event: unknown, action: TouchBarAction) => cb(action);
     ipcRenderer.on("touchbar:action", listener);
     return () => {
       ipcRenderer.removeListener("touchbar:action", listener);
@@ -447,7 +421,7 @@ const api: LinerElectronApi = {
     ipcRenderer.send("overlay:update-state", state);
   },
   onOverlayAction: (cb) => {
-    const listener = (_event: unknown, action: any) => cb(action);
+    const listener = (_event: unknown, action: OverlayAction) => cb(action);
     ipcRenderer.on("overlay:action", listener);
     return () => {
       ipcRenderer.removeListener("overlay:action", listener);
@@ -462,7 +436,7 @@ const api: LinerElectronApi = {
     ipcRenderer.send("overlay:close");
   },
   onOverlayState: (cb) => {
-    const listener = (_event: unknown, state: any) => cb(state);
+    const listener = (_event: unknown, state: OverlayStatePayload) => cb(state);
     ipcRenderer.on("overlay:state", listener);
     return () => {
       ipcRenderer.removeListener("overlay:state", listener);
@@ -485,7 +459,8 @@ const api: LinerElectronApi = {
     };
   },
   onOverlaySettingsChanged: (cb) => {
-    const listener = (_event: unknown, settings: any) => cb(settings);
+    const listener = (_event: unknown, settings: Partial<OverlaySettings>) =>
+      cb(settings);
     ipcRenderer.on("overlay:settings-changed", listener);
     return () => {
       ipcRenderer.removeListener("overlay:settings-changed", listener);
@@ -547,6 +522,8 @@ const api: LinerElectronApi = {
   youtubeTvSession: () => ipcRenderer.invoke("youtube:tv-session"),
   youtubeSolveN: (playerId, values) =>
     ipcRenderer.invoke("youtube:solve-n", { playerId, values }),
+  youtubePlayerEval: (script, env) =>
+    ipcRenderer.invoke("youtube:player-eval", { script, env }),
   localTracksList: () => ipcRenderer.invoke("local-tracks:list"),
   localTracksImport: (paths) =>
     ipcRenderer.invoke("local-tracks:import", paths),

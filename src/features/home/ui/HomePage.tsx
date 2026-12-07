@@ -203,7 +203,7 @@ function HomeFeed({ onRetry }: { onRetry: () => void }) {
             {showRecent && (
               <PopularTracksSection
                 title={t("home.jumpBackIn")}
-                icon={<TimeFill />}
+                badge={<TimeFill />}
                 items={recentlyPlayed}
                 headingMarginTop={recentMargin}
               />
@@ -212,7 +212,7 @@ function HomeFeed({ onRetry }: { onRetry: () => void }) {
             {showHeavy && (
               <PopularTracksSection
                 title={t("home.heavyRotation")}
-                icon={<MusicFill />}
+                badge={<MusicFill />}
                 items={heavyRotation}
                 headingMarginTop={heavyMargin}
               />
@@ -230,7 +230,7 @@ function HomeFeed({ onRetry }: { onRetry: () => void }) {
             {showLiked && (
               <PopularTracksSection
                 title={t("home.yourLikedSongs")}
-                icon={<HeartFill />}
+                badge={<HeartFill />}
                 items={likedItems}
                 headingMarginTop={likedMargin}
               />

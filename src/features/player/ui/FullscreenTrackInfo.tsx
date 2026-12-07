@@ -6,10 +6,10 @@ import { isLocalTrackId } from "@/shared/media/local";
 import { useTranslation } from "@/languages";
 import { ScrollableText } from "@/shared/ui";
 import { usePlayerStore } from "../store/playerStore";
-import { useGlassBlur } from "../store/visualModeStore";
 import { cn } from "@/shared/lib";
 import { DjDoorButton } from "./DjDoorButton";
-import { LikeMorphIcon } from "./LikeMorphIcon";
+import { HeartFill, HeartLine } from "@mingcute/react";
+import { motion } from "framer-motion";
 
 interface FullscreenTrackInfoProps {
   onClose?: () => void;
@@ -19,7 +19,6 @@ export function FullscreenTrackInfo({ onClose }: FullscreenTrackInfoProps) {
   const { t } = useTranslation();
   const location = useLocation();
   const track = usePlayerStore((s) => s.currentTrack);
-  const glassBlur = useGlassBlur();
 
   const isLocal = isLocalTrackId(track?.id);
   const isLiked = useIsTrackLiked(track?.id);
@@ -79,10 +78,17 @@ export function FullscreenTrackInfo({ onClose }: FullscreenTrackInfoProps) {
           onClick={handleLikeToggle}
           className={cn(
             "relative inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[11px] border-none bg-white/[0.06] cursor-pointer text-white transition-colors duration-200 ease-out hover:bg-white/[0.12] active:scale-[0.92]",
-            glassBlur && "backdrop-blur-xl backdrop-brightness-[1.15]",
+            "backdrop-blur-xl backdrop-brightness-[1.15]",
           )}
         >
-          <LikeMorphIcon liked={Boolean(isLiked)} size={20} />
+          <motion.span
+            initial={false}
+            animate={{ scale: isLiked ? [0.6, 1.18, 1] : 1 }}
+            transition={{ duration: 0.32, ease: "easeOut" }}
+            className="inline-flex"
+          >
+            {isLiked ? <HeartFill size={20} /> : <HeartLine size={20} />}
+          </motion.span>
         </button>
       )}
 

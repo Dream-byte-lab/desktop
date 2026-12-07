@@ -133,12 +133,6 @@ describe("devicePlayWriter", () => {
     playbackSessionId: "sess-9",
     listeningSessionId: "listen-9",
     trackId: "track-9",
-    trackSnapshot: {
-      id: "track-9",
-      title: "Ninth Song",
-      artists: [{ id: "a1", name: "Ama Artist" }],
-      durationMs: 210_000,
-    },
     playedDurationMs: 45_000,
     trackDurationMs: 210_000,
     completionRate: 0.21,
@@ -162,8 +156,8 @@ describe("devicePlayWriter", () => {
       playbackSessionId: "sess-9",
       listenedAtMs: 777_000,
     });
-    expect(rec?.track.title).toBe("Ninth Song");
-    expect(rec?.track.artists).toBe("Ama Artist");
+    expect(rec?.track.id).toBe("track-9");
+    expect(rec?.track.durationMs).toBe(210_000);
   });
 
   it("records a minimal snapshot when the payload carries none", () => {

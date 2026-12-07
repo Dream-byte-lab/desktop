@@ -2,17 +2,18 @@ import {
   forgetStorageAnalytics,
   initBackgroundStorageAnalytics,
 } from "@/shared/utils/cacheManager";
-import { registerSignOutTask } from "@/shared/api";
+import { api, initEdgeKey, registerSignOutTask } from "@/shared/api";
 import { initClientVisitorSession } from "@/shared/youtube";
-import { initBundleStampLog } from "@/shared/utils/bundleStampLog";
 import { initSavedTracks } from "@/features/library/saved";
-import { initOfflineMode } from "@/features/connectivity/engine/offlineController";
+import { initConnectivity } from "@/features/connectivity";
+import { initLyricsChangeSync } from "@/features/player/engine/lyricsChangeSync";
 
 export function initMainWindowServices() {
   initBackgroundStorageAnalytics();
   initClientVisitorSession();
-  initBundleStampLog();
-  initOfflineMode();
+  initConnectivity();
   initSavedTracks();
+  initLyricsChangeSync();
+  initEdgeKey(() => api.fetchEdgeKey());
   registerSignOutTask(forgetStorageAnalytics);
 }

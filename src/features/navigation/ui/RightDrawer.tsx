@@ -313,11 +313,7 @@ const QueueList = memo(function QueueList({
   );
 });
 
-export interface RightDrawerProps {
-  onClose?: () => void;
-}
-
-function RightDrawer({ onClose }: RightDrawerProps) {
+function RightDrawer() {
   const player = usePlayerState();
   const { t } = useTranslation();
   const queueScrollRef = useRef<HTMLDivElement>(null);
@@ -393,7 +389,6 @@ function RightDrawer({ onClose }: RightDrawerProps) {
           )
         }
         onClear={() => playerEngine.clearQueue()}
-        onClose={onClose}
       />
 
       <div className="flex-1 overflow-hidden relative z-10">

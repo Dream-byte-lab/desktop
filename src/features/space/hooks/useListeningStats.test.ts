@@ -75,6 +75,7 @@ function serverItem(
     skipped: false,
     loopCount: 0,
     hasSeekBackward: false,
+    context: null,
     listenedAt: new Date(NOW - HOUR).toISOString(),
     ...over,
   };

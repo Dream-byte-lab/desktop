@@ -134,7 +134,7 @@ export class PlaylistGenreStore {
         }
       }
       if (parsed.knownLabels && typeof parsed.knownLabels === "object") {
-        for (const [identity, display] of Object.entries(parsed.knownLabels)) {
+        for (const [, display] of Object.entries(parsed.knownLabels)) {
           if (typeof display !== "string") continue;
           const clean = cleanGenreLabel(display);
           if (clean) record.knownLabels[normalizeGenreLabel(clean)] = clean;

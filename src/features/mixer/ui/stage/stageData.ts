@@ -215,7 +215,7 @@ export function waveformBars(
     for (const bin of contour) {
       if (Number.isFinite(bin.rms) && bin.rms > maxRms) maxRms = bin.rms;
     }
-    levels = new Array<number>(count).fill(0);
+    levels = Array.from({ length: count }, () => 0);
     if (maxRms > 0) {
       for (const bin of contour) {
         if (!Number.isFinite(bin.timeSec) || !Number.isFinite(bin.rms)) {
@@ -227,7 +227,7 @@ export function waveformBars(
       }
     }
   } else if (curve && curve.length > 0) {
-    levels = new Array<number>(count).fill(0);
+    levels = Array.from({ length: count }, () => 0);
     for (const point of curve) {
       if (!Number.isFinite(point.timeSec) || !Number.isFinite(point.energy)) {
         continue;

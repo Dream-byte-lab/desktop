@@ -154,7 +154,6 @@ Release installers for this fork are currently built for Windows (ARM64 + x64) a
 
 ## Docs
 
-- [Design guidelines](./docs/DESIGN.md): tokens, glass surfaces, motion and building blocks
 - [Storage](./docs/STORAGE.md): where data lives on your device and what "Clear cache" removes
 - [Privacy](./docs/PRIVACY.md): everything the app sends off your device
 - [Translations](./docs/I18N.md): adding strings, plurals and languages
@@ -191,6 +190,6 @@ This is a personal fork, maintained for its author's own use. Bug reports and di
 Linerave is distributed under the **Liner Source-Available & Non-Commercial Contribution License**.
 
 - **Allowed**: Personal non-commercial usage, local builds, and upstream contributions.
-- **Prohibited**: Commercial distribution, public competing forks, or extracting core algorithms for third-party products.
+- **Prohibited**: Commercial distribution, public competing forks, extracting core algorithms for third-party products, or running any build (a private one included) against servers other than the official Liner services.
 
 See [LICENSE](./LICENSE) for details.

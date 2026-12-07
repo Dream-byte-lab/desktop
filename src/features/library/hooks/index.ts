@@ -5,6 +5,8 @@ export {
   type LibraryPlaylistSummary,
   type LibraryPlaylistDetail,
 } from "./usePlaylists";
+export { usePlaylistVisibility } from "./usePlaylistVisibility";
+export { useCopyPlaylist } from "./useCopyPlaylist";
 export { useExternalItems, type EntityType } from "./useExternalItems";
 export {
   useLikedTracks,
@@ -20,6 +22,7 @@ export { useYoutubeLibraryItems } from "./useYoutubeLibraryItems";
 export { useIsTrackLiked } from "./useIsTrackLiked";
 export {
   useAddPlaylistTracks,
+  useAddPlaylistTrackList,
   useRemovePlaylistTracks,
   useReorderPlaylistTracks,
   useCreatePlaylist,
