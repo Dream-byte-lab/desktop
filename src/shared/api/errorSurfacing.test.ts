@@ -23,10 +23,6 @@ vi.mock("./auth-session", () => ({
   refreshAuthSession: async () => null,
   setAuthSession: () => {},
 }));
-vi.mock("./requestSigner", () => ({
-  signApiRequest: async () => ({}),
-  syncServerTime: () => {},
-}));
 vi.mock("./clientCatalog", () => ({ clientCatalog: {} }));
 vi.mock("./localImports", () => ({ getLocalImportHandler: () => undefined }));
 vi.mock("./proofOfWorkRunner", () => ({

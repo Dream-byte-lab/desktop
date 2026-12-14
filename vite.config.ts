@@ -15,12 +15,7 @@ export default defineConfig(({ command, mode }) => {
     "production";
   if (command === "serve") {
     const devEnv = loadEnv(mode, process.cwd(), ["LINER_", "VITE_API_URL"]);
-    for (const name of [
-      "LINER_DEV_SIGNING_SECRET",
-      "LINER_SIMULATE",
-      "LINER_SIMULATE_COUNTRY",
-      "VITE_API_URL",
-    ]) {
+    for (const name of ["VITE_API_URL"]) {
       if (devEnv[name] && !process.env[name]) process.env[name] = devEnv[name];
     }
   }
@@ -41,7 +36,6 @@ export default defineConfig(({ command, mode }) => {
       // web version is intentional there, so the "should run
       // inside Electron" heads-up stays hidden.
       __LINERAVE_WEB__: JSON.stringify(Boolean(process.env.WEB_BASE)),
-      __LINER_CHANNEL__: JSON.stringify(channel),
     },
     plugins: [
       react(),

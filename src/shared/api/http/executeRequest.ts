@@ -7,7 +7,6 @@ import {
 } from "../auth-session";
 import { getApiBaseUrl } from "../baseUrl";
 import { CLIENT_HEADERS } from "./clientHeaders";
-import { signApiRequest, syncServerTime } from "../requestSigner";
 import { ApiError } from "../apiError";
 import { heldEdgeKey, refreshEdgeKey } from "../edgeKey";
 import { runHumanCheck } from "../humanCheck";
@@ -191,7 +190,6 @@ async function send(
   token: string | null,
 ): Promise<Response> {
   const body = requestBody(input.method, input.body);
-  const signed = await signApiRequest(input.method, input.path, body ?? null);
   const { Authorization: _ignored, ...extra } = input.headers ?? {};
   const edgeKey = heldEdgeKey();
   try {
@@ -207,14 +205,11 @@ async function send(
           ...(edgeKey ? { "x-liner-edge": edgeKey } : {}),
           ...(body != null ? { "Content-Type": "application/json" } : {}),
           ...extra,
-          ...signed,
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       },
       input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     );
-    const date = res.headers?.get?.("date");
-    if (date) syncServerTime(date);
     return res;
   } catch (err) {
     if (isAbort(input, err)) throw err;
