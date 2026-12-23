@@ -25,6 +25,10 @@ const harness = vi.hoisted(() => {
     // shell state while the prepared map churns around it.
     hangFast: false,
     fastResolvers: [] as Array<() => void>,
+    // The streamed-path scripts (0.1.21 port): how the resolver
+    // answers, and a log of exactly how it was called.
+    resolveMode: "blob" as "blob" | "url" | "refuse",
+    resolveCalls: [] as Array<{ options: unknown }>,
   };
 });
 
@@ -43,9 +47,21 @@ vi.mock("@/shared/storage", () => ({
 }));
 
 vi.mock("../../player/engine/streamResolver", () => ({
-  resolvePlaybackStream: async () => ({
-    blob: new Blob([new Uint8Array([1, 2, 3])]),
-  }),
+  RESOLVE_TIMEOUT_MS: 25_000,
+  resolvePlaybackStream: async (
+    _track: unknown,
+    _signal: unknown,
+    options: unknown,
+  ) => {
+    harness.resolveCalls.push({ options });
+    if (harness.resolveMode === "refuse") {
+      throw new Error("resolution refused");
+    }
+    if (harness.resolveMode === "url") {
+      return { url: "https://stream.example/track" };
+    }
+    return { blob: new Blob([new Uint8Array([1, 2, 3])]) };
+  },
 }));
 
 vi.mock("./analyseTrackRunner", () => {
@@ -139,6 +155,8 @@ beforeEach(() => {
   harness.failFast = false;
   harness.hangFast = false;
   harness.fastResolvers.length = 0;
+  harness.resolveMode = "blob";
+  harness.resolveCalls.length = 0;
   vi.stubGlobal("OfflineAudioContext", FakeOfflineAudioContext);
 });
 
@@ -268,5 +286,71 @@ describe("trackSource deepen start check (Note 29 Fix C)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// The 0.1.21 streamed-path fix, ported from the preview line: DJ
+// preparation resolves exactly like the player (progressively,
+// under the resolver's 25 s bound) and the whole-file fetch that
+// follows carries the same bound as an abort signal — a streamed
+// preparation settles, named or null, instead of hanging.
+describe("trackSource streamed path mirrors the player (0.1.21 port)", () => {
+  it("resolves progressively and fetches the whole file under an abort signal", async () => {
+    harness.resolveMode = "url";
+    const fetchCalls: Array<{ url: unknown; signal: unknown }> = [];
+    vi.stubGlobal(
+      "fetch",
+      async (url: unknown, init?: { signal?: unknown }) => {
+        fetchCalls.push({ url, signal: init?.signal });
+        return {
+          ok: true,
+          blob: async () => new Blob([new Uint8Array([1, 2, 3])]),
+        };
+      },
+    );
+    try {
+      const prepared = await loadTrackForMixing(track("ts-stream-url"));
+      expect(prepared).not.toBeNull();
+      expect(harness.resolveCalls).toEqual([
+        { options: { progressive: true } },
+      ]);
+      expect(fetchCalls).toHaveLength(1);
+      expect(fetchCalls[0].url).toBe("https://stream.example/track");
+      expect(fetchCalls[0].signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.stubGlobal("OfflineAudioContext", FakeOfflineAudioContext);
+    }
+  });
+
+  it("aborts a whole-file fetch that outlasts the resolve bound and settles null", async () => {
+    harness.resolveMode = "url";
+    vi.stubGlobal(
+      "fetch",
+      (_url: unknown, init?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new Error("aborted"));
+          });
+        }),
+    );
+    vi.useFakeTimers();
+    try {
+      const pending = loadTrackForMixing(track("ts-stream-hang"));
+      await vi.advanceTimersByTimeAsync(25_000);
+      await expect(pending).resolves.toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.stubGlobal("OfflineAudioContext", FakeOfflineAudioContext);
+    }
+  });
+
+  it("settles null, never throws, when resolution is refused", async () => {
+    harness.resolveMode = "refuse";
+    await expect(
+      loadTrackForMixing(track("ts-stream-refused")),
+    ).resolves.toBeNull();
+    expect(harness.resolveCalls).toEqual([{ options: { progressive: true } }]);
   });
 });

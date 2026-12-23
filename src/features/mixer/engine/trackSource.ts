@@ -1,6 +1,9 @@
 import { linerDb } from "@/shared/storage";
 import type { Track } from "@/shared/types";
-import { resolvePlaybackStream } from "../../player/engine/streamResolver";
+import {
+  RESOLVE_TIMEOUT_MS,
+  resolvePlaybackStream,
+} from "../../player/engine/streamResolver";
 import {
   audioFingerprint,
   mixdownToMono,
@@ -118,12 +121,31 @@ async function fetchBlob(track: Track): Promise<Blob | null> {
   if (cached && cached.blob && cached.blob.size > 0) {
     return cached.blob;
   }
-  const stream = await resolvePlaybackStream(track);
+  // Mirror the player's own call exactly: progressive resolution,
+  // which carries the resolver's 25 s bound (withResolveTimeout).
+  // The DJ used to resolve non-progressively with no bound at
+  // all, so a streamed preparation could wait forever where plain
+  // playback would have failed, named, in 25 s (the 0.1.21 fix,
+  // ported from the preview line).
+  const stream = await resolvePlaybackStream(track, undefined, {
+    progressive: true,
+  });
   if (stream.blob) return stream.blob;
   if (stream.url) {
-    const response = await fetch(stream.url);
-    if (!response.ok) return null;
-    return response.blob();
+    // The whole-file fetch gets the same bound as the resolve:
+    // a streamed preparation either completes inside it or
+    // settles as a resolution failure — it never hangs unbounded.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), RESOLVE_TIMEOUT_MS);
+    try {
+      const response = await fetch(stream.url, {
+        signal: controller.signal,
+      });
+      if (!response.ok) return null;
+      return await response.blob();
+    } finally {
+      clearTimeout(timer);
+    }
   }
   return null;
 }

@@ -139,6 +139,18 @@ export interface CachedPlayEventRecord {
 const DB_NAME = "liner_db_v1";
 const DB_VERSION = 7;
 
+/**
+ * The bound on a single database open. An unblocked open settles in
+ * well under a second; 5 s leaves generous headroom for a slow
+ * device while keeping a blocked open (an older window/instance
+ * still holding the previous DB version) a named failure inside
+ * the same attempt instead of a promise that never settles —
+ * preparation awaits this database for cached audio and analyses,
+ * so a hung open used to hang DJ start with it (the 0.1.21 fix,
+ * ported from the preview line's engine storage).
+ */
+export const LINER_DB_OPEN_TIMEOUT_MS = 5_000;
+
 const MEM_AUDIO_LIMIT = 3;
 // the memory maps only sit in front of indexeddb: cap them so a long session doesn't keep every record it saw
 const MEM_TRACK_LIMIT = 500;
@@ -190,12 +202,31 @@ class LinerDb {
     if (this.dbPromise) return this.dbPromise;
 
     this.dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout>;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        // Never cache a failed open: the next caller retries
+        // against whatever connections exist then — the blocker
+        // may be gone (e.g. the old window has since closed).
+        this.dbPromise = null;
+        reject(error instanceof Error ? error : new Error(String(error)));
+      };
+      timer = setTimeout(() => {
+        fail(
+          new Error(
+            `opening ${DB_NAME} timed out after ${LINER_DB_OPEN_TIMEOUT_MS} ms`,
+          ),
+        );
+      }, LINER_DB_OPEN_TIMEOUT_MS);
+
       let request: IDBOpenDBRequest;
       try {
         request = indexedDB.open(DB_NAME, DB_VERSION);
       } catch (err) {
-        this.dbPromise = null;
-        reject(err);
+        fail(err);
         return;
       }
 
@@ -270,10 +301,25 @@ class LinerDb {
       };
 
       request.onsuccess = () => {
+        if (settled) {
+          // The open already failed (blocked / timed out) and the
+          // caller moved on; do not leak the late handle.
+          try {
+            request.result.close();
+          } catch {}
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
         const db = request.result;
         db.onclose = () => {
           this.dbPromise = null;
         };
+        // If a newer instance ever needs a version change, this
+        // connection releases the DB instead of blocking that
+        // open indefinitely. The cached promise is dropped with
+        // it so later calls re-open rather than use a closed
+        // handle.
         db.onversionchange = () => {
           try {
             db.close();
@@ -287,12 +333,13 @@ class LinerDb {
       };
 
       request.onerror = () => {
-        this.dbPromise = null;
-        reject(request.error);
+        fail(request.error);
       };
 
       request.onblocked = () => {
-        this.dbPromise = null;
+        fail(
+          new Error(`opening ${DB_NAME} is blocked by another open connection`),
+        );
       };
     });
 
