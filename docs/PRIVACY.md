@@ -1,6 +1,6 @@
 # Privacy
 
-What the Liner desktop app sends off your device, to whom, and when. This describes the
+What Linerave sends off your device, to whom, and when. This describes the
 code in this repository. What the Liner server does with the data it receives is not
 covered here.
 
@@ -20,6 +20,9 @@ If you change what the app sends, update this file in the same pull request.
   paths, not their tags (except to Discord, see below).
 - **There is no hardware or device identifier.** Every id the app generates is a random
   UUID per request, per session or per sign-in.
+- **liveRave analysis stays on your device.** Track measurements and the taste profile
+  behind Home and For You are computed and cached locally; party mode shares only what
+  the section below describes, and only on your local network.
 
 ## Liner server (`api.tryliner.fun`)
 
@@ -71,7 +74,7 @@ If you sign in with your YouTube account (TV device-code sign-in):
 - The tokens are stored in `userData/auth/youtube-session.json`, encrypted with the OS
   keychain when it is available. If it is not, they are stored unencrypted, readable only
   by your user.
-- Your YouTube library is only read, to show it in Liner. It is not sent to the Liner
+- Your YouTube library is only read, to show it in Linerave. It is not sent to the Liner
   server. The app does not like, rate or report anything to YouTube.
 - Signing out revokes the token with Google.
 
@@ -84,9 +87,31 @@ If you sign in with your YouTube account (TV device-code sign-in):
 | **Spotify, Apple Music, Deezer**                                                                                                                         | The playlist link you paste, with an anonymous guest token                                                 | Importing a playlist                                                                                                                                  |
 | **Google Fonts**                                                                                                                                         | Your IP and browser user agent                                                                             | At launch, to load the fonts                                                                                                                          |
 | **Image hosts** (YouTube, Google, SoundCloud and the Liner server)                                                                                       | Requests for cover images                                                                                  | Showing covers                                                                                                                                        |
-| **GitHub releases**                                                                                                                                      | Your IP and user agent                                                                                     | Update check 4 seconds after launch, and when you press "Check for updates"                                                                           |
+| **GitHub releases** (this fork's own release channel)                                                                                                    | Your IP and user agent                                                                                     | Update check 4 seconds after launch, and when you press "Check for updates"                                                                           |
 | **Service status** (`raw.githubusercontent.com` and `cdn.jsdelivr.net`, the `tryliner/status` repository)                                                | Your IP and user agent                                                                                     | With the connectivity checks                                                                                                                          |
 | **Connectivity checks** (`api`, `covers` and `link.tryliner.fun`; `ya.ru`, Google and YouTube `generate_204`; Cloudflare trace; a traceroute to the API) | Your IP                                                                                                    | When several requests fail in a row, or when you run the check. Results are shown only to you                                                         |
+
+## liveRave, Home and party mode
+
+The fork's own features work as follows:
+
+- **Track analysis** (tempo, beat grid, key, energy, vocals) runs on your device and
+  the results are cached locally. Analysis itself sends nothing; the audio it measures
+  arrives through the playback routes described above.
+- **Home, For You and Daily Mixes** are assembled on your device from your listening
+  history and taste profile. Fetching that history, and the catalogue calls behind
+  discovery rows (radio seeds, artist pages, and searches that use your own playlist
+  genre labels as the query text), go through the Liner server and YouTube Music
+  routes described above.
+- **Party mode** runs a small HTTP server on your device, reachable on your local
+  network while a party is open. Anyone who joins with the party's QR code or join
+  link can see the party name, what is playing, what is queued next, and the
+  catalogue offered for requests. Guests send song requests, reactions and search
+  text to your device; guest search text is answered by the app's own search, which
+  uses the routes above. Guests are anonymous: each phone gets a random token, and
+  stopping the party closes the server and invalidates every token and the join
+  secret. Party traffic stays on the local network and is not encrypted, so run a
+  party only on a network you trust.
 
 ## Your own audio files
 

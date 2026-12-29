@@ -1,6 +1,27 @@
-# Contributing to Liner
+# Contributing
 
-This file is for people sending a change to [tryliner/desktop](https://github.com/tryliner/desktop). Setup for just running the app is in the [README](./README.md).
+Linerave is a personal fork of [Liner](https://github.com/tryliner/desktop),
+maintained for its author's own use. Bug reports and discussion about
+Linerave belong in this repository's
+[issues](https://github.com/Dream-byte-lab/desktop/issues). Code contributions
+are not solicited; pull requests are read, but may be declined with thanks.
+Security reports never go in a public issue — see [SECURITY.md](SECURITY.md).
+
+The conventions below are inherited from upstream and apply to work in this
+repository as well: one change does one thing, tests accompany logic changes,
+and `pnpm check` is the gate. Setup for just running the app is in the
+[README](README.md).
+
+The remainder of this file is the upstream contribution guide, preserved for
+changes intended for [tryliner/desktop](https://github.com/tryliner/desktop)
+itself. Where it says to open issues, discussions or pull requests upstream,
+that applies to upstream contributions only — Linerave reports stay here.
+
+---
+
+# Contributing to Liner (upstream)
+
+This section is for people sending a change to [tryliner/desktop](https://github.com/tryliner/desktop).
 
 Read [LICENSE](./LICENSE) before you open a pull request. Liner is source-available. It is not an open-source license. You may fork and modify the code in order to send a fix, a feature, or a docs change back to this repository. You may not publish a competing app, ship your own installer, or lift the lyrics, shader, or interface work into another product. Sending a pull request gives the maintainers the rights described in section 3 of the license, including the right to ship your change inside Liner.
 
@@ -79,6 +100,7 @@ Match the style of the file you are editing. Do not add a new pattern for one ca
 
 More guides in `docs/`:
 
+- [LIVERAVE.md](./docs/LIVERAVE.md): how the DJ engine is organised and verified.
 - [STORAGE.md](./docs/STORAGE.md): where data lives on the device and what "Clear cache" removes.
 - [PRIVACY.md](./docs/PRIVACY.md): what the app sends off the device. Update it when you change that.
 - [I18N.md](./docs/I18N.md): adding strings, plurals and new languages.

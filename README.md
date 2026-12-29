@@ -1,193 +1,248 @@
-<div align="center">
-
 # Linerave
 
-**A fork of [Liner](https://github.com/tryliner/desktop) with liveRave — an autonomous DJ engine that performs your playlists: beatmatched, phrase-aligned blends, jog moves, scratches and effects, on a virtual DDJ-REV7 stage.**
+Linerave is a desktop music player with a DJ in it. It is a fork of
+[Liner](https://github.com/tryliner/desktop), and the part this fork adds is
+**liveRave**: an autonomous DJ engine that performs a playlist you supply —
+choosing the order, planning each transition from measurements of the two
+tracks, and playing the joins on two decks.
 
-[![CI](https://img.shields.io/github/actions/workflow/status/Dream-byte-lab/desktop/ci.yml?branch=main&style=flat-square&label=CI&labelColor=0d0d10&logo=githubactions&logoColor=white)](https://github.com/Dream-byte-lab/desktop/actions/workflows/ci.yml) [![Platforms](https://img.shields.io/badge/platforms-Windows%20·%20Linux-2ec4b6?style=flat-square&labelColor=0d0d10)](#building) [![License](https://img.shields.io/badge/license-source--available-534dff?style=flat-square&labelColor=0d0d10)](./LICENSE)
+With the DJ switched off, Linerave is the upstream player. With it on, the
+music comes exclusively from your playlist: liveRave selects only from what
+you supplied, and a join it cannot make well from that material is reported
+as such in its activity record.
 
-[What this fork adds](#what-this-fork-adds) • [Preview](#preview) • [Architecture](#architecture) • [Getting Started](#getting-started) • [Building](#building) • [Docs](#docs) • [License](#license)
+> Accounts, library and synchronized lyrics come from the official Liner
+> service, the same service the upstream app uses. This fork changes the
+> client; the service is upstream's.
 
-</div>
+## What liveRave does
 
----
+liveRave analyses each track on your device — tempo and beat grid, phrase
+structure, key, energy contour, vocals — and uses those measurements to decide
+what plays next and how the join is performed. Each transition is a recipe
+chosen for that pair of songs from a wider vocabulary: beatmatched,
+phrase-aligned blends with EQ and bass swaps, loops, jog moves, scratches and
+effects, selected on the evidence for the pair.
 
-> [!NOTE]
-> Linerave is a client of the official Liner API backend for music catalog, streaming playback, and synchronized lyrics — the same service the upstream app uses. This fork changes the client, not the service.
+Six personalities (Club, Battle, House, Open Format, Experimental, Radio) plus
+a personality-free autonomous mode change how the engine judges — how long
+blends run, how much evidence a theatrical move needs, how repetition is
+priced. Eight sliders bend those judgements further. At neutral settings the
+autonomous mode is the plain engine, unchanged.
 
----
+The performance surface is modelled on a two-deck DJ controller: decks, jog
+wheels, channel strips, crossfader, hot-cue pads, and an activity strip that
+says what the DJ just did and why. A simpler view sits on top of the same
+decks for smaller screens. Manual controls stay live alongside the autonomous
+DJ, and a manual action always stands.
 
-## What this fork adds
+Around that, the fork adds a Home and For You feed built from your own
+listening history and taste profile, Daily Mixes assembled on your device,
+your own genre labels for your playlists (respected by the DJ's choices), and
+a party mode where guests on your local network join by QR code and request
+songs for the host to accept or decline.
 
-Everything below is additive. With the DJ switched off, playback is the upstream player, untouched.
+## Current status
 
-- **liveRave, the DJ engine.** Turn the DJ on and press play: liveRave analyses each track itself (tempo, phrase structure, key, energy contour, vocals), chooses the order inside _your_ playlist, and performs the joins — beatmatched, phrase-aligned blends with EQ and bass swaps, loops, jog moves (nudges, brakes, vinyl stops, spinbacks), scratches (baby, chirp, transformer, flare) and effects (reverb, delay, spiral, flanger, phaser, saturation, gating, slip rolls). Each join is a recipe chosen for that pair of songs from the measurements, never a timed crossfade.
-- **DJ personalities and sliders.** Seven personalities — Club, Battle, House, Open Format, Experimental, Radio — plus a personality-free autonomous mode, bend how the engine decides; eight sliders (intensity, creativity, scratching, effects, transition complexity, genre flexibility, energy progression, track-selection freedom) bend them further. At the default settings the engine behaves exactly as the un-personalised build.
-- **The DJ stage.** A performance surface modelled on the real DDJ-REV7's layout: two decks, jog wheels that turn at a truthful 33 rpm, channel strips, crossfader, hot-cue pads and a live activity strip that narrates what the DJ just did and why. Its manual controls are alive alongside the autonomous DJ; a light Simple view sits on top of the same decks for smaller screens.
-- **Parties.** Host a session and guests join by QR code to request songs — from the whole catalogue, not just the night's playlist — and react live. The decks stay the host's.
-- **A personal Home and For You.** Home is assembled only from your own listening — no global charts. Daily Mixes are generated on your device from your taste profile, and **Playlist Genre** — your own labels for your playlists, stored locally — is respected by the DJ's choices, the feed and the library alike.
-- **Player comforts.** Volume boost up to 500% behind a limiter, playback that keeps going when the screen turns off, and an updater that checks every 20 minutes and tells you once, quietly, when a restart will apply a new version.
+Linerave is a personal fork, maintained for its author's own devices. Release
+installers are built for Windows (ARM64 and x64) and Linux (AppImage) and
+published to a private channel. The source builds for macOS; no macOS build
+is published, and that route is untested by the maintainer.
+
+The DJ engine is implemented and covered by an extensive test suite.
+[docs/LIVERAVE.md](docs/LIVERAVE.md) records what those tests verify.
+
+What is **not** yet demonstrated is the thing that matters most: actual
+audible end-to-end mixing in the running app, measured at the audio output —
+both decks sounding, transitions landing on the beat, levels and gain
+behaving, no unintended silence. Until that instrumentation exists and
+passes, the DJ system should be described as implemented and test-verified,
+not as proven in performance. This is the authoritative statement of that
+boundary; other documents link here or to the detail in
+[docs/LIVERAVE.md](docs/LIVERAVE.md#what-is-not-yet-demonstrated).
 
 ## Preview
 
-_The current build (0.1.19) — the fork's own surfaces: the liveRave DJ, a Home and For You feed built only from your own listening, the capsule player, and party mode with guest requests._
+The fork's own surfaces: the DJ stage, a personal Home and For You, the
+capsule player, and party mode.
 
-**The DJ stage (Pro)** — the Booth mid-join: two live decks, the drawn join and the reasons on its cards.
+![DJ stage](docs/preview/01-dj-stage-pro.png)
 
-![DJ stage (Pro)](docs/preview/01-dj-stage-pro.png)
-
-**DJ Simple** — the Performance Ribbon: what is playing, what is next, and the night so far.
-
-![DJ Simple](docs/preview/02-dj-simple.png)
-
-**Home** — personal from the first run: this space is assembled only from your own listening, never from global charts.
+![DJ simple view](docs/preview/02-dj-simple.png)
 
 ![Home](docs/preview/03-home.png)
 
-**For You** — a feed that grows from your own taste, on-device.
-
 ![For You](docs/preview/04-for-you.png)
-
-**The capsule player**, during playback.
 
 ![Capsule player](docs/preview/05-player.png)
 
-**Party mode** — guests request from their phones; the brain judges each request against the night's arc. This one didn't fit.
-
-![Party panel](docs/preview/06-party-panel.png)
-
-**Your library on this device** — local tracks live alongside streamed ones.
+![Party mode](docs/preview/06-party-panel.png)
 
 ![Library](docs/preview/07-library.png)
 
----
+## Getting started
 
-## Architecture
-
-The renderer follows [Feature-Sliced Design](https://feature-sliced.design): imports only point down the layers (`app` → `widgets` → `features` → `entities` → `shared`). The fork's additions live mainly in `src/features/mixer/` (the two-deck engine, the DJ brain, the stage) and `electron/liverave/` (the party server).
-
-```
-liner/desktop/
-├── electron/
-│   ├── main.ts              # Main process: windows, IPC, updates, deep links
-│   ├── preload.ts           # Context bridge between the renderer and the main process
-│   ├── local-tracks/        # Imported audio files and the liner-local:// protocol
-│   ├── youtube/             # Helpers for the YouTube playback fallback
-│   ├── overlay.ts           # Floating overlay player window
-│   └── discord.ts           # Discord Rich Presence
-├── native/                  # Windows snap preview add-on
-├── src/
-│   ├── app/                 # App shell, routes, providers, global styles
-│   ├── widgets/             # Screen blocks: sidebar, header, player bar, fullscreen player, modals
-│   ├── features/            # player, lyrics, library, search, collection, settings, overlay, …
-│   ├── entities/            # track, playlist, artist, user
-│   ├── shared/              # API client, storage, UI kit, contracts, utilities
-│   ├── languages/           # Translations for 11 languages
-│   └── main.tsx             # Vite entry point
-├── docs/                    # Design, storage, privacy, translations, FAQ
-├── package.json
-└── vite.config.ts
-```
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- **Node.js** `v22+` and **pnpm** `v10+`
-- Windows 10/11, macOS or Linux
-
----
-
-### Setup
+You need Node.js 22 or newer and pnpm 10 or newer, on Windows, macOS or Linux.
 
 ```bash
 git clone https://github.com/Dream-byte-lab/desktop.git
 cd desktop
 pnpm install
-```
-
----
-
-### Running in Development
-
-```bash
-# Electron app with Vite hot reload
 pnpm dev
 ```
 
----
+`pnpm dev` starts the Electron app with Vite hot reload.
+
+### Configuration
+
+Copy `.env.example` to `.env.local` to change configuration. The variables are
+`VITE_API_URL` (the Liner API address; production default
+`https://api.tryliner.fun`, local development default `http://localhost:1337`)
+and `VITE_SHARE_BASE_URL` (the base for share links). The
+[licence](LICENSE) restricts running builds to the official Liner services,
+so these exist for development against an official or local instance.
+
+## Usage
+
+Sign in with a Liner account, queue a playlist, and switch DJ mode on with
+the DJ button in the player bar. The current queue becomes the set:
+liveRave analyses its tracks and performs it, and while DJ mode stays on, a
+set that ends on its own resumes on the current queue. Watch the activity
+strip for what it chose and why, change personality or sliders to bend its
+judgement, or take over manually at any point — a manual action always
+stands. The simple view offers the same decks in a smaller layout.
+
+For a party, open the party panel and show guests the QR code. Guests join
+from phones on the same local network, see what is playing and queued, and
+send requests and reactions; you accept or decline each request. Stopping
+the party closes guest access. [docs/FAQ.md](docs/FAQ.md) covers playback
+problems, and [docs/PRIVACY.md](docs/PRIVACY.md) describes exactly what
+party guests can see and send.
 
 ## Testing
 
 ```bash
-# Tests only
-pnpm test
-
-# Everything CI runs on a pull request: lint, format check, types, build, tests
-pnpm check
+pnpm test     # Vitest suite
+pnpm check    # lint, format check, API contract, build, tests — what CI runs
 ```
 
----
+On Node 25 or newer, some tests need Node's own `localStorage` turned off:
+`NODE_OPTIONS=--no-experimental-webstorage pnpm test`.
 
 ## Building
 
 ```bash
-# Linux (AppImage & .deb)
-pnpm electron:build:linux
-
-# Windows (.exe installer)
-pnpm electron:build:win
-
-# macOS (.dmg & .zip, for both Intel and Apple Silicon)
-pnpm electron:build:mac
+pnpm electron:build:win     # Windows installer
+pnpm electron:build:linux   # Linux AppImage and .deb
+pnpm electron:build:mac     # macOS .dmg and .zip (Intel and Apple Silicon)
 ```
 
-The macOS build produces `x64` (Intel) and `arm64` (Apple Silicon) packages. To build only one, add `--arm64` or `--x64`. Packages are placed in the `release/` directory.
+Packages land in `release/`.
 
-Release installers for this fork are currently built for Windows (ARM64 + x64) and Linux (AppImage) and published to a private channel for the author's own devices. Linerave remains compatible with macOS at the current version — the source still builds and runs on a Mac (see the macOS build command above), for anyone who wants to try it — but no macOS build is published for the current version. macOS releases are not a priority at the moment; the owner may consider them later, including if there is public demand, but for now they remain off the table.
+## Architecture and stack
 
----
+Linerave is an Electron app: a React 19 and TypeScript renderer built with
+Vite and Tailwind CSS, Zustand for state, and a Node main process for
+windows, IPC, updates and local services. Vitest runs the tests, oxlint
+lints, and Prettier formats. The renderer follows
+[Feature-Sliced Design](https://feature-sliced.design): imports point down
+the layers (`app` → `widgets` → `features` → `entities` → `shared`). The
+fork's additions live mainly in `src/features/mixer/` and
+`electron/liverave/`.
 
-## Docs
+```text
+electron/
+  main.ts          Main process: windows, IPC, updates, deep links
+  preload.ts       Context bridge between renderer and main process
+  liverave/        Party server and guest page
+  local-tracks/    Imported audio files and their protocol
+  youtube/         YouTube playback fallback helpers
+src/
+  app/             App shell, routes, providers, global styles
+  widgets/         Sidebar, header, player bar, fullscreen player, modals
+  features/        Player, lyrics, library, search, settings, mixer, …
+    mixer/
+      engine/      Analysis, DJ brain, two-deck executor, session
+      store/       DJ state
+      ui/          Stage and simple views
+  entities/        Track, playlist, artist, user
+  shared/          API client, storage, UI kit, contracts, utilities
+  languages/       Translations
+packages/          YouTube Music and SoundCloud clients
+docs/              Product and engineering documentation
+```
 
-- [Storage](./docs/STORAGE.md): where data lives on your device and what "Clear cache" removes
-- [Privacy](./docs/PRIVACY.md): everything the app sends off your device
-- [Translations](./docs/I18N.md): adding strings, plurals and languages
-- [FAQ](./docs/FAQ.md): answers to the most common problems
+The DJ engine is split so judgement and execution stay separate: analysis
+measures tracks, the brain decides order and transition recipes, the executor
+performs a recipe on the two decks and reports what actually happened, and
+the session keeps the accounting — including when a recipe was refused and a
+plain cut sounded instead. [docs/LIVERAVE.md](docs/LIVERAVE.md) describes
+this in more detail.
 
----
+## Documentation
+
+- [liveRave](docs/LIVERAVE.md) — how the DJ engine is organised and verified.
+- [Storage](docs/STORAGE.md) — where data lives on your device and what
+  "Clear cache" removes.
+- [Privacy](docs/PRIVACY.md) — everything the app sends off your device, and
+  what party guests can see.
+- [Translations](docs/I18N.md) — adding strings, plurals and languages.
+- [FAQ](docs/FAQ.md) — answers to the most common problems.
+- [Contributing](CONTRIBUTING.md) — how changes are made, here and upstream.
+- [Security](SECURITY.md) — reporting a vulnerability.
+
+## Roadmap
+
+The near-term work is verification before refinement: instrument the audio
+output and demonstrate complete autonomous transitions end to end, harden
+tempo analysis against metrical ambiguity, then refine transition planning
+and gain management against the measured output.
+[docs/LIVERAVE.md](docs/LIVERAVE.md#roadmap) holds the detailed list.
+
+## Known limitations
+
+Beyond the outstanding audible demonstration described under
+[Current status](#current-status):
+
+- Tempo analysis can still be fooled by metrically ambiguous material —
+  subdivisions read as double tempo are a known failure class under work.
+- Playback depends on the Liner service and on YouTube Music availability
+  from your device and network. If YouTube is blocked or throttled where you
+  are, tracks will not play; the [FAQ](docs/FAQ.md) covers the checks.
+- Support is limited to the repository's issue tracker.
 
 ## Security
 
-Linerave is maintained independently of upstream Liner, including for security. This fork does not rely on upstream for security updates and does not receive them: upstream's over-the-air bundle channel is disabled in Linerave, and the app updates only from this fork's own release channel — built from this repository and published to the fork's own private releases repository.
-
-Upstream changes are never taken automatically. They are reviewed, folded in deliberately, and verified against the fork's full test battery before they ship, and anything touching dependencies or security-sensitive code is held for individual review. The fork runs its own security audits on its own schedule, and security fixes ship in this fork's own releases, on the fork's cadence, without waiting for an upstream release.
-
-Vulnerabilities in Linerave are reported to this fork, not to upstream — see [SECURITY.md](./SECURITY.md).
-
----
+Linerave is maintained independently of upstream Liner, including for
+security: updates come only from this fork's own release channel, and
+vulnerabilities are reported to this fork through the private route in
+[SECURITY.md](SECURITY.md), which is the authoritative description.
 
 ## Contributing
 
-This is a personal fork, maintained for its author's own use. Bug reports and discussion are welcome here, in this repo's Issues and Discussions — reports about Linerave belong with Linerave, not upstream. Security reports never go in a public issue: use this fork's private advisory route (see [SECURITY.md](./SECURITY.md)). Code contributions are not solicited; pull requests are read, but may be declined with thanks. The upstream project is [tryliner/desktop](https://github.com/tryliner/desktop). The [license](./LICENSE) limits what a fork is allowed to do, and this fork stays inside it: personal use and local builds, no commercial distribution, no public competing fork.
+Bug reports and discussion about Linerave belong in this repository's issues.
+Code contributions are not solicited; pull requests are read, but may be
+declined with thanks. [CONTRIBUTING.md](CONTRIBUTING.md) explains the
+conventions, including how changes intended for upstream Liner are made.
 
----
+## Acknowledgements
 
-## Special Thanks
+- [Liner](https://github.com/tryliner/desktop) — the upstream project this
+  fork is built on.
+- [`@braccato/core`](https://github.com/better-lyrics/braccato) and
+  `@braccato/parsers` — synchronized lyrics components and format parsers.
+- [Kawarp](https://github.com/better-lyrics/kawarp) — the WebGL background
+  shader the fullscreen background is based on.
+- [Solar Icons](https://solar-icons.com) and
+  [MingCute Icons](https://www.mingcute.com) — icon collections.
 
-- [`@braccato/core`](https://github.com/better-lyrics/braccato) & `@braccato/parsers` — Synced lyrics components and format parsers.
-- [Kawarp](https://github.com/better-lyrics/kawarp) — WebGL background shader the fullscreen background is based on.
-- [Solar Icons](https://solar-icons.com) & [MingCute Icons](https://www.mingcute.com) — Icon collections.
+## Ownership and licence
 
----
-
-## License
-
-Linerave is distributed under the **Liner Source-Available & Non-Commercial Contribution License**.
-
-- **Allowed**: Personal non-commercial usage, local builds, and upstream contributions.
-- **Prohibited**: Commercial distribution, public competing forks, extracting core algorithms for third-party products, or running any build (a private one included) against servers other than the official Liner services.
-
-See [LICENSE](./LICENSE) for details.
+Upstream Liner's contributors retain copyright in the upstream work this
+fork is built on. The whole is distributed under the **Liner Source-Available &
+Non-Commercial Contribution License**. In short: personal non-commercial
+use, local builds and upstream contributions are allowed; commercial
+distribution, public competing forks, extracting core algorithms for
+third-party products, and running any build against servers other than the
+official Liner services are prohibited. See [LICENSE](LICENSE) for the full
+terms.
