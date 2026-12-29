@@ -575,7 +575,9 @@ describe("DjSession v2 — the eight guarantees", () => {
       ).toContain("locked");
       expect(await session.curateRemaining()).toBe(false);
 
-      // The join still completes exactly as committed.
+      // The join still completes exactly as committed. Audio
+      // clock advances with the timers (Atlas P0 landing gate).
+      clock.now = 212;
       vi.advanceTimersByTime(12_000);
       await flushMicrotasks();
       expect(performMock.recipes).toHaveLength(1);
@@ -718,6 +720,7 @@ describe("DjSession v2 — the eight guarantees", () => {
       clock.now = 199.6;
       await tickOnce();
       expect(performMock.recipes).toHaveLength(1);
+      clock.now = 212; // audio clock past the blend end (Atlas P0)
       vi.advanceTimersByTime(12_000);
       await flushMicrotasks();
       expect(store.state.currentTrack?.id).toBe("nb");
@@ -740,6 +743,7 @@ describe("DjSession v2 — the eight guarantees", () => {
         expect(recipe.overlap.durationMs).toBeGreaterThan(0);
       }
       expect(session.plainCutCount).toBe(0);
+      clock.now += 12; // audio clock past the blend end (Atlas P0)
       vi.advanceTimersByTime(12_000);
       await flushMicrotasks();
       expect(store.state.currentTrack?.id).toBe("nc");

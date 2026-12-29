@@ -399,7 +399,9 @@ describe("DjSession — stretch joins (rendition decisions)", () => {
     );
 
     // The blend completes (the mock's blend runs 8 s from its 200 s
-    // start): the session lands on B.
+    // start): the session lands on B. Audio clock advances with
+    // the timers (Atlas P0: landing is audio-clock gated).
+    clock.now = 208;
     await vi.advanceTimersByTimeAsync(9_000);
     await flushMicrotasks();
     expect(store.state.currentTrack?.id).toBe("b");

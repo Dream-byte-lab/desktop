@@ -178,6 +178,19 @@ export interface PerformedJoin {
     interrupted: boolean;
     /** 0..1 — level continuity across the join, as performed. */
     loudnessContinuity?: number;
+    /**
+     * Atlas P0 (execution outcome): what the decks actually did,
+     * kept separate from what was authored. "fallback-cut" means
+     * the executor refused the recipe and performed a plain cut —
+     * the authored blend did not sound, however cleanly it landed.
+     */
+    actualOutcome?: "recipe" | "fallback-cut";
+    /** Why the executor fell back, when it did. */
+    fallbackReason?: string | null;
+    /** The family that was requested (the decision's family). */
+    requestedFamily?: string;
+    /** The family that actually sounded ("plain-cut" on fallback). */
+    effectiveFamily?: string;
   };
 }
 
@@ -231,7 +244,13 @@ export function evaluatePerformedJoin(
     0,
     1,
   );
-  const executionReliability = performed.outcome?.interrupted ? 0.35 : 1;
+  // A fallback cut landed safely but is not the authored join:
+  // reliability sits between an interruption and a full performance.
+  const executionReliability = performed.outcome?.interrupted
+    ? 0.35
+    : performed.outcome?.actualOutcome === "fallback-cut"
+      ? 0.5
+      : 1;
 
   const cut = CUT_FAMILIES.has(decision.candidate.family);
   const weights = cut
@@ -556,6 +575,19 @@ export class DjBrain {
       stretch: evidence.stretch,
       heardLengthSec: performed.heardLengthSec,
       at: this.now(),
+      ...(performed.outcome?.actualOutcome
+        ? {
+            actualOutcome: performed.outcome.actualOutcome,
+            fallbackReason: performed.outcome.fallbackReason ?? null,
+            requestedFamily:
+              performed.outcome.requestedFamily ?? decision.candidate.family,
+            effectiveFamily:
+              performed.outcome.effectiveFamily ??
+              (performed.outcome.actualOutcome === "fallback-cut"
+                ? "plain-cut"
+                : decision.candidate.family),
+          }
+        : {}),
       ...(performed.outcome
         ? { evaluation: evaluatePerformedJoin(decision, performed) }
         : {}),

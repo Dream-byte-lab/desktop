@@ -181,7 +181,15 @@ describe("performRecipe", () => {
     });
 
     // Exit at 64 s authored from position 60 → blend 1004 → 1012.
-    expect(times).toEqual({ blendStartCtxTime: 1004, blendEndCtxTime: 1012 });
+    expect(times.blendStartCtxTime).toBe(1004);
+    expect(times.blendEndCtxTime).toBe(1012);
+    // Atlas P0: requested/effective/actual outcome is reported, so a
+    // performed blend can never be confused with a fallback cut.
+    expect(times.requestedPreset).toBe(recipe.preset);
+    expect(times.effectivePreset).toBe(recipe.preset);
+    expect(times.actualOutcome).toBe("recipe");
+    expect(times.fallbackReason).toBeNull();
+    expect(times.validationErrors).toEqual([]);
     expect(mixer.currentDeckIndex).toBe(1);
 
     const gainEvents = inDeck.gain.gain.events;
@@ -352,6 +360,10 @@ describe("performRecipe", () => {
       incoming: { ...incoming, audioHash: "a-different-file" },
     });
     expect(times.blendEndCtxTime).toBe(times.blendStartCtxTime);
+    expect(times.requestedPreset).toBe(recipe.preset);
+    expect(times.effectivePreset).toBe("cut");
+    expect(times.actualOutcome).toBe("fallback-cut");
+    expect(times.fallbackReason).toBe("fingerprint-mismatch");
     expect(inDeck.gain.gain.events).toEqual([
       { type: "set", value: 1, time: times.blendStartCtxTime },
     ]);
@@ -368,6 +380,9 @@ describe("performRecipe", () => {
     recipe.overlap.durationMs = -5;
     mixer.playNow(buffer());
     const times = mixer.performRecipe(buffer(), recipe, {});
+    expect(times.actualOutcome).toBe("fallback-cut");
+    expect(times.fallbackReason).toBe("invalid-recipe");
+    expect(times.validationErrors.length).toBeGreaterThan(0);
     expect(times.blendStartCtxTime).toBeCloseTo(1000.1, 6);
     expect(ctx.sources[1].startedWith?.when).toBeCloseTo(1000.1, 6);
   });
@@ -430,7 +445,9 @@ describe("performRecipe — a stretched blend against a rendition", () => {
 
     // The wall-clock geometry is the recipe's own: exit at 64 s
     // authored from position 60 → blend 1004 → 1012, as in rate mode.
-    expect(times).toEqual({ blendStartCtxTime: 1004, blendEndCtxTime: 1012 });
+    expect(times.blendStartCtxTime).toBe(1004);
+    expect(times.blendEndCtxTime).toBe(1012);
+    expect(times.actualOutcome).toBe("recipe");
     expect(mixer.currentDeckIndex).toBe(1);
 
     // B's anchor is beat 16 in ORIGINAL time: 16 × 0.55 s = 8.8 s.

@@ -35,7 +35,11 @@ import {
   type PreparedTrack,
 } from "./trackSource";
 import type { TransitionPlan } from "./transitionPlanner";
-import { TwoDeckMixer, type DeckIndex } from "./twoDeckMixer";
+import {
+  TwoDeckMixer,
+  type DeckIndex,
+  type PerformRecipeResult,
+} from "./twoDeckMixer";
 import {
   createAnalyserTap,
   registerVisualizerTap,
@@ -147,10 +151,51 @@ import {
 // Positions are tracked as rate segments against the audio clock, so
 // pausing (which freezes the clock) freezes the position for free.
 
-interface RateSegment {
+export interface RateSegment {
   fromCtxTime: number;
   trackTimeAtStart: number;
   rate: number;
+}
+
+/**
+ * Atlas P0 (clock domains): context seconds from `nowCtxTime` until
+ * the playhead reaches `targetTrackSec`, walking the rate segments.
+ * A track-second gap is NOT a context-second gap when the outgoing
+ * deck runs at rate != 1 (a stretch rendition at 1.10 covers 11
+ * track seconds in 10 context seconds) — stamping leadInSec with
+ * the track gap starts the blend late (or early below rate 1).
+ * Returns 0 when the anchor is already past.
+ */
+export function leadInCtxSec(
+  segments: readonly RateSegment[],
+  nowCtxTime: number,
+  targetTrackSec: number,
+): number {
+  for (let i = 0; i < segments.length; i += 1) {
+    const segment = segments[i];
+    const next = segments[i + 1];
+    const intervalStartCtx = Math.max(segment.fromCtxTime, nowCtxTime);
+    const intervalEndCtx = next ? next.fromCtxTime : Infinity;
+    if (intervalEndCtx <= nowCtxTime) continue;
+    if (!(segment.rate > 0)) continue;
+    const trackAtIntervalStart =
+      segment.trackTimeAtStart +
+      (intervalStartCtx - segment.fromCtxTime) * segment.rate;
+    if (targetTrackSec <= trackAtIntervalStart) return 0;
+    const trackAtIntervalEnd =
+      intervalEndCtx === Infinity
+        ? Infinity
+        : segment.trackTimeAtStart +
+          (intervalEndCtx - segment.fromCtxTime) * segment.rate;
+    if (targetTrackSec <= trackAtIntervalEnd) {
+      return (
+        intervalStartCtx +
+        (targetTrackSec - trackAtIntervalStart) / segment.rate -
+        nowCtxTime
+      );
+    }
+  }
+  return 0;
 }
 
 const TICK_MS = 250;
@@ -236,6 +281,12 @@ interface ActiveJoin {
   pendingSegments: RateSegment[];
   /** Seconds of the outgoing heard at the moment the overlap begins. */
   heardLengthSec: number;
+  /**
+   * Atlas P0: what the executor actually performed (requested vs
+   * effective vs actual), so completion accounting never records
+   * a fallback cut as the authored blend.
+   */
+  performance: PerformRecipeResult;
 }
 
 /** A guest request carrying the playable track the guest chose. */
@@ -2547,7 +2598,7 @@ export class DjSession {
     ) {
       this.degradationAnnounced = true;
       showToast(
-        "Mixing is degraded tonight — some joins are plain cuts because tracks could not be prepared in time.",
+        "Mixing is degraded tonight — some joins are plain cuts instead of blends.",
         "error",
       );
     }
@@ -2694,7 +2745,12 @@ export class DjSession {
     if (!decision) return;
     const startAMs = decision.recipe.overlap.startAMs;
     if (startAMs === null) return; // authored recipes always anchor; defensive
-    if (startAMs / 1000 - position <= COMMIT_HORIZON_SEC) {
+    void position;
+    const leadCtxSec =
+      this.context && this.segments.length > 0
+        ? leadInCtxSec(this.segments, this.context.currentTime, startAMs / 1000)
+        : startAMs / 1000 - position;
+    if (leadCtxSec <= COMMIT_HORIZON_SEC) {
       this.commitDecision();
     }
   }
@@ -2715,10 +2771,15 @@ export class DjSession {
     const landedIndex = this.nextIndex;
     const startAMs = decision.recipe.overlap.startAMs;
     const position = this.positionNow();
+    // leadInSec is spent by the executor on the AUDIO clock, so
+    // the track-time gap must be converted through the outgoing
+    // deck's rate segments (Atlas P0, clock domains).
     const leadInSec =
-      startAMs !== null
-        ? Math.max(0, startAMs / 1000 - position)
-        : decision.recipe.leadInSec;
+      startAMs !== null && this.segments.length > 0
+        ? leadInCtxSec(this.segments, this.context.currentTime, startAMs / 1000)
+        : startAMs !== null
+          ? Math.max(0, startAMs / 1000 - position)
+          : decision.recipe.leadInSec;
     const recipe: TransitionRecipe =
       leadInSec === decision.recipe.leadInSec
         ? decision.recipe
@@ -2785,11 +2846,14 @@ export class DjSession {
       outgoing: this.current.analysis,
       incoming: incoming.analysis,
     });
+    if (times.actualOutcome === "fallback-cut") {
+      this.notePlainCutFallback();
+    }
     this.beginBlendLanding(
       incoming,
       landedIndex,
       times,
-      this.segmentsForRecipe(recipe, times),
+      this.segmentsForPerformance(recipe, times),
       decision,
       position + Math.max(0, times.blendStartCtxTime - commitCtxTime),
     );
@@ -2820,11 +2884,14 @@ export class DjSession {
       plan,
       levelGainFor(incoming.analysis.loudness),
     );
+    if (times.actualOutcome === "fallback-cut") {
+      this.notePlainCutFallback();
+    }
     this.beginBlendLanding(
       incoming,
       landedIndex,
       times,
-      this.segmentsForRecipe(recipe, times),
+      this.segmentsForPerformance(recipe, times),
       null,
       this.positionNow() + Math.max(0, times.blendStartCtxTime - commitCtxTime),
     );
@@ -2839,7 +2906,7 @@ export class DjSession {
   private beginBlendLanding(
     incoming: PreparedTrack,
     landedIndex: number,
-    times: { blendStartCtxTime: number; blendEndCtxTime: number },
+    times: PerformRecipeResult,
     pendingSegments: RateSegment[],
     decision: BrainDecision | null,
     heardLengthSec: number,
@@ -2853,14 +2920,34 @@ export class DjSession {
       landedIndex,
       pendingSegments,
       heardLengthSec,
+      performance: times,
     };
     this.onBlendChange?.(true);
+    this.scheduleBlendLanding(token, times.blendEndCtxTime);
+  }
+
+  /**
+   * Arms blend completion against the AUDIO clock, not the wall
+   * timer (Atlas P0, pause/resume): setTimeout keeps running while
+   * context.suspend() freezes currentTime, so a timer that fires
+   * before the audio clock reaches blend end reschedules for the
+   * remaining audio time instead of landing the join early. Same
+   * pattern as the loop-wrap bookkeeping.
+   */
+  private scheduleBlendLanding(token: number, blendEndCtxTime: number): void {
+    if (!this.context) return;
     const delayMs = Math.max(
       0,
-      (times.blendEndCtxTime - this.context.currentTime) * 1000,
+      (blendEndCtxTime - this.context.currentTime) * 1000,
     );
     this.after(delayMs, () => {
-      if (this.activeJoin?.token !== token) return;
+      if (this.activeJoin?.token !== token || !this.context) return;
+      if (this.context.currentTime < blendEndCtxTime - 0.05) {
+        // The clock was frozen (a pause) while the timer ran: the
+        // blend has not finished sounding — wait for it properly.
+        this.scheduleBlendLanding(token, blendEndCtxTime);
+        return;
+      }
       this.completeJoin();
     });
   }
@@ -2875,26 +2962,30 @@ export class DjSession {
     // against its own segments before they are swapped out.
     this.noteOutgoingLeft(true);
     if (join.decision) {
+      const fellBack = join.performance.actualOutcome === "fallback-cut";
+      const effectiveFamily = fellBack
+        ? "plain-cut"
+        : join.decision.candidate.family;
       this.brain.recordPerformed(join.decision, {
         heardLengthSec: join.heardLengthSec,
-        // §28: the join completed as authored; its evaluation is
-        // written into history here, loudness read from the pair
-        // the decks actually met.
+        // §28 + Atlas P0: record what actually sounded. A fallback
+        // cut completed as a cut, not as the authored blend.
         outcome: {
           interrupted: false,
           loudnessContinuity: this.current
             ? loudnessContinuityBetween(this.current, join.incoming)
             : undefined,
+          actualOutcome: join.performance.actualOutcome ?? "recipe",
+          fallbackReason: join.performance.fallbackReason ?? null,
+          requestedFamily: join.decision.candidate.family,
+          effectiveFamily,
         },
       });
       this.brain.signals.record({
         kind: "blend-completed",
-        family: join.decision.candidate.family,
+        family: effectiveFamily,
       });
-      this.deliveredBy.set(
-        join.incoming.track.id,
-        join.decision.candidate.family,
-      );
+      this.deliveredBy.set(join.incoming.track.id, effectiveFamily);
     }
     this.segments = join.pendingSegments;
     this.current = join.incoming;
@@ -2933,13 +3024,46 @@ export class DjSession {
           loudnessContinuity: this.current
             ? loudnessContinuityBetween(this.current, join.incoming)
             : undefined,
+          actualOutcome: join.performance.actualOutcome ?? "recipe",
+          fallbackReason: join.performance.fallbackReason ?? null,
+          requestedFamily: join.decision.candidate.family,
+          effectiveFamily:
+            join.performance.actualOutcome === "fallback-cut"
+              ? "plain-cut"
+              : join.decision.candidate.family,
         },
       });
       this.brain.signals.record({
         kind: "blend-interrupted",
-        family: join.decision.candidate.family,
+        family:
+          join.performance.actualOutcome === "fallback-cut"
+            ? "plain-cut"
+            : join.decision.candidate.family,
       });
     }
+  }
+
+  /**
+   * Position segments for what was ACTUALLY performed: a fallback
+   * cut starts B at its anchor at natural tempo (rate 1, or the
+   * rendition factor in original-track time), never on the refused
+   * recipe's rate curve.
+   */
+  private segmentsForPerformance(
+    recipe: TransitionRecipe,
+    times: PerformRecipeResult,
+  ): RateSegment[] {
+    if (times.actualOutcome === "fallback-cut") {
+      const stretchB = recipe.overlap.stretchB;
+      return [
+        {
+          fromCtxTime: times.blendStartCtxTime,
+          trackTimeAtStart: recipe.overlap.startBMs / 1000,
+          rate: stretchB !== null && stretchB > 0 ? stretchB : 1,
+        },
+      ];
+    }
+    return this.segmentsForRecipe(recipe, times);
   }
 
   /**

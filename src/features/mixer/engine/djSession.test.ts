@@ -298,6 +298,9 @@ describe("DjSession resilience — a dead or late next track must not end the se
       executeTransition: (plan: TransitionPlan) => void;
     };
     internals.executeTransition(plan);
+    // Atlas P0: landing waits for the audio clock, so advance it
+    // with the wall timers as a running context would.
+    clock.now += 8;
     vi.advanceTimersByTime(8_000);
     await flushMicrotasks();
 

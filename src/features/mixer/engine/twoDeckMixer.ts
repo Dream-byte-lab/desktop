@@ -7,6 +7,7 @@ import {
   type AutomationCurve,
   type RecipeEffectKind,
   type RecipeLoopBlock,
+  type RecipePreset,
   type TransitionRecipe,
 } from "./recipe";
 import { applyVocalReferee, type TransitionPlan } from "./transitionPlanner";
@@ -559,6 +560,27 @@ function scheduleSampledCurve(
     );
   }
   param.setValueCurveAtTime(values, startCtxTime, spanSec);
+}
+
+/** Why the executor refused the authored recipe and cut instead. */
+export type RecipeFallbackReason =
+  "fingerprint-mismatch" | "invalid-recipe" | "missing-anchor";
+
+/**
+ * What the executor actually did (Atlas P0, execution outcome):
+ * requested vs effective vs actual, kept separate so a fallback
+ * plain cut can never be recorded upstream as the authored blend.
+ * `effectivePreset` is the preset after the vocal referee (or
+ * "cut" on fallback); `actualOutcome` is what the decks performed.
+ */
+export interface PerformRecipeResult {
+  blendStartCtxTime: number;
+  blendEndCtxTime: number;
+  requestedPreset: RecipePreset;
+  effectivePreset: RecipePreset;
+  actualOutcome: "recipe" | "fallback-cut";
+  fallbackReason: RecipeFallbackReason | null;
+  validationErrors: string[];
 }
 
 export interface PerformRecipeOptions {
@@ -1849,7 +1871,7 @@ export class TwoDeckMixer {
     nextBuffer: AudioBuffer,
     plan: TransitionPlan,
     levelGain = 1,
-  ): { blendStartCtxTime: number; blendEndCtxTime: number } {
+  ): PerformRecipeResult {
     return this.performRecipe(nextBuffer, recipeFromPlan(plan), { levelGain });
   }
 
@@ -1862,7 +1884,7 @@ export class TwoDeckMixer {
     nextBuffer: AudioBuffer,
     recipe: TransitionRecipe,
     options: PerformRecipeOptions = {},
-  ): { blendStartCtxTime: number; blendEndCtxTime: number } {
+  ): PerformRecipeResult {
     let working = recipe;
 
     // A B-side anchor (original track time) as a position in the
@@ -1894,6 +1916,8 @@ export class TwoDeckMixer {
           nextBuffer,
           bufferSecB(recipe.overlap.startBMs / 1000, recipe.overlap.stretchB),
           options.levelGain ?? 1,
+          recipe.preset,
+          "fingerprint-mismatch",
         );
       }
       // The referee's second reading: the analyses may have deepened
@@ -1901,13 +1925,17 @@ export class TwoDeckMixer {
       // never changes the family at the decks.
       working = applyVocalReferee(working, options.outgoing, options.incoming);
     }
-    if (validateRecipe(working).length > 0) {
+    const validationErrors = validateRecipe(working);
+    if (validationErrors.length > 0) {
       return this.performFallbackCut(
         nextBuffer,
         Number.isFinite(recipe.overlap.startBMs)
           ? bufferSecB(recipe.overlap.startBMs / 1000, recipe.overlap.stretchB)
           : 0,
         options.levelGain ?? 1,
+        recipe.preset,
+        "invalid-recipe",
+        validationErrors,
       );
     }
     // A jog move on the outgoing deck anchors in A's track time
@@ -1925,6 +1953,8 @@ export class TwoDeckMixer {
         nextBuffer,
         bufferSecB(recipe.overlap.startBMs / 1000, recipe.overlap.stretchB),
         options.levelGain ?? 1,
+        recipe.preset,
+        "missing-anchor",
       );
     }
 
@@ -2358,7 +2388,15 @@ export class TwoDeckMixer {
     outgoing.stop(outgoingStopCtx + 0.05);
 
     this.current = 1 - this.current;
-    return { blendStartCtxTime: blendStart, blendEndCtxTime: blendEnd };
+    return {
+      blendStartCtxTime: blendStart,
+      blendEndCtxTime: blendEnd,
+      requestedPreset: recipe.preset,
+      effectivePreset: working.preset,
+      actualOutcome: "recipe",
+      fallbackReason: null,
+      validationErrors: [],
+    };
   }
 
   /**
@@ -2370,7 +2408,10 @@ export class TwoDeckMixer {
     nextBuffer: AudioBuffer,
     startBSec: number,
     levelGain: number,
-  ): { blendStartCtxTime: number; blendEndCtxTime: number } {
+    requestedPreset: RecipePreset,
+    fallbackReason: RecipeFallbackReason,
+    validationErrors: string[] = [],
+  ): PerformRecipeResult {
     const outgoing = this.currentDeck;
     const incoming = this.nextDeck;
     incoming.load(nextBuffer);
@@ -2400,6 +2441,14 @@ export class TwoDeckMixer {
     outgoing.gain.gain.setValueAtTime(0, start);
     outgoing.stop(start + 0.05);
     this.current = 1 - this.current;
-    return { blendStartCtxTime: start, blendEndCtxTime: start };
+    return {
+      blendStartCtxTime: start,
+      blendEndCtxTime: start,
+      requestedPreset,
+      effectivePreset: "cut",
+      actualOutcome: "fallback-cut",
+      fallbackReason,
+      validationErrors,
+    };
   }
 }

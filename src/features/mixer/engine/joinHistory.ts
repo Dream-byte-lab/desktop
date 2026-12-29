@@ -85,6 +85,17 @@ export interface JoinRecord {
    * a failing grade (see evaluationWeight in selection.ts).
    */
   evaluation?: JoinEvaluation;
+  /**
+   * Atlas P0 (execution outcome): requested vs effective vs actual,
+   * recorded separately so a fallback plain cut is never remembered
+   * as the authored blend. Absent on pre-P0 records (neutral).
+   * `family` above remains the decision's family for anti-repetition
+   * continuity; these fields carry what actually sounded.
+   */
+  actualOutcome?: "recipe" | "fallback-cut";
+  fallbackReason?: string | null;
+  requestedFamily?: string;
+  effectiveFamily?: string;
 }
 
 /**
@@ -349,7 +360,16 @@ function isJoinRecord(value: unknown): value is JoinRecord {
     (r.aAudioHash === null || typeof r.aAudioHash === "string") &&
     (r.bAudioHash === null || typeof r.bAudioHash === "string") &&
     typeof r.at === "number" &&
-    Number.isFinite(r.at)
+    Number.isFinite(r.at) &&
+    (r.actualOutcome === undefined ||
+      r.actualOutcome === "recipe" ||
+      r.actualOutcome === "fallback-cut") &&
+    (r.fallbackReason === undefined ||
+      r.fallbackReason === null ||
+      typeof r.fallbackReason === "string") &&
+    (r.requestedFamily === undefined ||
+      typeof r.requestedFamily === "string") &&
+    (r.effectiveFamily === undefined || typeof r.effectiveFamily === "string")
   );
 }
 

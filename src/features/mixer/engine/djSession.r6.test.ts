@@ -43,6 +43,7 @@ const sourceCache = vi.hoisted(() => ({
 
 const performMock = vi.hoisted(() => ({
   recipes: [] as TransitionRecipe[],
+  fallback: false,
 }));
 
 const loopMock = vi.hoisted(() => ({
@@ -87,9 +88,26 @@ vi.mock("./twoDeckMixer", () => ({
     performRecipe = vi.fn((_buffer: unknown, recipe: TransitionRecipe) => {
       performMock.recipes.push(recipe);
       const blendStartCtxTime = clock.now + Math.max(0.1, recipe.leadInSec);
+      if (performMock.fallback) {
+        // Atlas P0: the executor refused the recipe and cut.
+        return {
+          blendStartCtxTime,
+          blendEndCtxTime: blendStartCtxTime,
+          requestedPreset: recipe.preset,
+          effectivePreset: "cut" as const,
+          actualOutcome: "fallback-cut" as const,
+          fallbackReason: "fingerprint-mismatch" as const,
+          validationErrors: [],
+        };
+      }
       return {
         blendStartCtxTime,
         blendEndCtxTime: blendStartCtxTime + recipe.overlap.durationMs / 1000,
+        requestedPreset: recipe.preset,
+        effectivePreset: recipe.preset,
+        actualOutcome: "recipe" as const,
+        fallbackReason: null,
+        validationErrors: [],
       };
     });
     echoOutCurrent = vi.fn();
@@ -153,7 +171,7 @@ class FakeAudioContext {
   resume = vi.fn(() => Promise.resolve());
 }
 
-import { DjSession } from "./djSession";
+import { DjSession, leadInCtxSec } from "./djSession";
 
 // ---------------------------------------------------------------------
 // Fixtures
@@ -407,6 +425,7 @@ describe("DjSession — R6", () => {
     clock.now = 0;
     loadMock.fn.mockReset();
     performMock.recipes.length = 0;
+    performMock.fallback = false;
     loopMock.calls.length = 0;
     loopMock.clears = 0;
     sourceCache.map.clear();
@@ -560,7 +579,9 @@ describe("DjSession — R6", () => {
     await tickOnce();
     expect(performMock.recipes).toHaveLength(1);
 
-    // rb lands; a fresh decision for rc is authored.
+    // rb lands; a fresh decision for rc is authored. Audio clock
+    // advances with the timers (Atlas P0 landing gate).
+    clock.now = 212;
     vi.advanceTimersByTime(12_000);
     await flushMicrotasks();
     expect(store.state.currentTrack?.id).toBe("rb");
@@ -816,5 +837,110 @@ describe("DjSession — R6", () => {
     expect(session.isRunning).toBe(true);
     expect(session.endReason).toBeNull();
     expect(session.plainCutCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it("Atlas P0 pause/resume: a pause mid-blend does not land the join while the audio clock is frozen", async () => {
+    const ra = makeTrack("ra", 240_000);
+    const rb = makeTrack("rb", 240_000);
+    const rc = makeTrack("rc", 240_000);
+    loadMock.fn.mockImplementation((track) => {
+      if (track.id === "ra") {
+        return Promise.resolve(makePrepared(ra, 240, richOutgoing240()));
+      }
+      if (track.id === "rb") {
+        return Promise.resolve(makePrepared(rb, 240, richIncoming240()));
+      }
+      return Promise.resolve(makePrepared(rc, 240, richIncoming240("hash-c")));
+    });
+    await session.start([ra, rb, rc]);
+    await flushMicrotasks();
+    clock.now = 100;
+    await tickOnce();
+    clock.now = 199.6;
+    await tickOnce();
+    expect(performMock.recipes).toHaveLength(1);
+    const blendSec = performMock.recipes[0].overlap.durationMs / 1000;
+    expect(blendSec).toBeGreaterThan(0);
+
+    // Pause mid-blend: the wall timer runs out many times over,
+    // but the audio clock is frozen, so the join must not land.
+    session.pause();
+    vi.advanceTimersByTime(120_000);
+    await flushMicrotasks();
+    expect(store.state.currentTrack?.id).toBe("ra");
+
+    // Resume: once the audio clock passes the blend end, it lands.
+    session.resume();
+    clock.now = 199.6 + blendSec + 2;
+    vi.advanceTimersByTime(120_000);
+    await flushMicrotasks();
+    expect(store.state.currentTrack?.id).toBe("rb");
+  });
+
+  it("Atlas P0 execution outcome: a fallback cut is recorded as a cut, not the authored blend", async () => {
+    const ra = makeTrack("ra", 240_000);
+    const rb = makeTrack("rb", 240_000);
+    const rc = makeTrack("rc", 240_000);
+    loadMock.fn.mockImplementation((track) => {
+      if (track.id === "ra") {
+        return Promise.resolve(makePrepared(ra, 240, richOutgoing240()));
+      }
+      if (track.id === "rb") {
+        return Promise.resolve(makePrepared(rb, 240, richIncoming240()));
+      }
+      return Promise.resolve(makePrepared(rc, 240, richIncoming240("hash-c")));
+    });
+    await session.start([ra, rb, rc]);
+    await flushMicrotasks();
+    clock.now = 100;
+    await tickOnce();
+    performMock.fallback = true;
+    clock.now = 199.6;
+    await tickOnce();
+    expect(performMock.recipes).toHaveLength(1);
+    clock.now = 201; // audio clock passes the cut instant
+    vi.advanceTimersByTime(12_000);
+    await flushMicrotasks();
+    expect(store.state.currentTrack?.id).toBe("rb");
+    expect(session.plainCutCount).toBe(1);
+
+    const brain = (session as any).brain;
+    const joins = brain.historySnapshot();
+    expect(joins).toHaveLength(1);
+    expect(joins[0].actualOutcome).toBe("fallback-cut");
+    expect(joins[0].fallbackReason).toBe("fingerprint-mismatch");
+    expect(joins[0].effectiveFamily).toBe("plain-cut");
+    expect(joins[0].requestedFamily).toBe(joins[0].family);
+    expect(joins[0].requestedFamily).not.toBe("plain-cut");
+    expect(joins[0].evaluation.executionReliability).toBe(0.5);
+    expect((session as any).deliveredBy.get("rb")).toBe("plain-cut");
+    const completed = brain.signals
+      .journal()
+      .filter((e: any) => e.kind === "blend-completed");
+    expect(completed).toHaveLength(1);
+    expect(completed[0].family).toBe("plain-cut");
+  });
+});
+
+describe("Atlas P0 clock domains — leadInCtxSec", () => {
+  it("converts a track-second gap at rate 1.10 to context seconds", () => {
+    // 11 original-track seconds at 1.10 span 10 context seconds.
+    expect(
+      leadInCtxSec([{ fromCtxTime: 0, trackTimeAtStart: 0, rate: 1.1 }], 0, 11),
+    ).toBeCloseTo(10, 9);
+    // Below rate 1 the blend would otherwise start early.
+    expect(
+      leadInCtxSec([{ fromCtxTime: 0, trackTimeAtStart: 0, rate: 0.9 }], 0, 9),
+    ).toBeCloseTo(10, 9);
+  });
+
+  it("walks piecewise rate segments and clamps a passed anchor to 0", () => {
+    const segments = [
+      { fromCtxTime: 0, trackTimeAtStart: 0, rate: 2 },
+      { fromCtxTime: 5, trackTimeAtStart: 10, rate: 1 },
+    ];
+    expect(leadInCtxSec(segments, 0, 12)).toBeCloseTo(7, 9);
+    expect(leadInCtxSec(segments, 6, 11)).toBeCloseTo(0, 9);
+    expect(leadInCtxSec(segments, 6, 13)).toBeCloseTo(2, 9);
   });
 });
