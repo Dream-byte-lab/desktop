@@ -488,6 +488,8 @@ export class DjSession {
     buffer: AudioBuffer | null;
   } | null = null;
   private joinTokenCounter = 0;
+  /** Changes even if a pause and resume both occur before a join timer wakes. */
+  private joinPauseGeneration = 0;
   /** Which join family delivered each track (for signal attribution). */
   private readonly deliveredBy = new Map<string, string>();
   /** Fallback plain cuts this session — degradation, counted honestly. */
@@ -1327,6 +1329,7 @@ export class DjSession {
 
   pause(): void {
     if (!this.context) return;
+    this.joinPauseGeneration += 1;
     void this.context.suspend();
     usePlayerStore.getState().setStatus("paused");
   }
@@ -2859,10 +2862,30 @@ export class DjSession {
       0,
       (times.blendEndCtxTime - this.context.currentTime) * 1000,
     );
-    this.after(delayMs, () => {
-      if (this.activeJoin?.token !== token) return;
+    const pauseGeneration = this.joinPauseGeneration;
+    let sawSuspension = this.context.state !== "running";
+    const landWhenReady = (): void => {
+      if (this.activeJoin?.token !== token || !this.context) return;
+      if (this.context.state === "closed") return;
+      // The wall timer keeps running while Web Audio is suspended.
+      // A paused join must land on the audio deadline, not the old
+      // wall deadline; a pause/resume before this callback also counts.
+      if (this.context.state !== "running") {
+        sawSuspension = true;
+        this.after(TICK_MS, landWhenReady);
+        return;
+      }
+      if (sawSuspension || this.joinPauseGeneration !== pauseGeneration) {
+        const remainingMs =
+          (times.blendEndCtxTime - this.context.currentTime) * 1000;
+        if (remainingMs > 0) {
+          this.after(Math.max(1, remainingMs), landWhenReady);
+          return;
+        }
+      }
       this.completeJoin();
-    });
+    };
+    this.after(delayMs, landWhenReady);
   }
 
   /** The completion: lands exactly once, on the incoming, at its index. */
