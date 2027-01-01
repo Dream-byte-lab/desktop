@@ -170,10 +170,14 @@ function tryParseUntimedTtml(raw: string): Lyric[] | null {
   const body = TTML_BODY.exec(raw)?.[1] ?? raw;
   const lines: Lyric[] = [];
   for (const match of body.matchAll(TTML_PARAGRAPH)) {
-    const paragraph = match[1]
-      .replace(/\s+/g, " ")
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<[^>]*>/g, "");
+    // Strip tags until stable: one pass over "<scr<script>ipt>" leaves a
+    // whole "<script>" behind (incomplete multi-character sanitization).
+    let paragraph = match[1].replace(/\s+/g, " ").replace(/<br\s*\/?>/gi, "\n");
+    let previous: string;
+    do {
+      previous = paragraph;
+      paragraph = paragraph.replace(/<[^>]*>/g, "");
+    } while (paragraph !== previous);
     for (const line of decodeXmlEntities(paragraph).split("\n")) {
       const text = line.trim();
       if (text) lines.push({ startTimeMs: 0, durationMs: 0, words: text });

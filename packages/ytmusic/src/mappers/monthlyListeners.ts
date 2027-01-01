@@ -43,12 +43,15 @@ function parseAmount(raw: string): number {
 }
 
 export function parseMonthlyListenersCount(value?: string): number | undefined {
-  if (!value) return undefined;
-  const attached = value.match(/(\d[\d.,]*)([KMBkmb])\b/);
+  // A listener count is a short label; bounding the input and every
+  // quantifier keeps the overlapping digit/space classes from backtracking
+  // polynomially on crafted text.
+  if (!value || value.length > 256) return undefined;
+  const attached = value.match(/(\d[\d.,]{0,31})([KMBkmb])\b/);
   const worded = value.match(
-    /([\d.,\s  ]+)\s+(millions?|billions?|thousands?|млрд|млн|тыс|mln|bln)(?=\s|$|[.,])/i,
+    /([\d.,\s  ]{1,32}?)\s{1,4}(millions?|billions?|thousands?|млрд|млн|тыс|mln|bln)(?=\s|$|[.,])/i,
   );
-  const plain = value.match(/([\d.,\s  ]+)/);
+  const plain = value.match(/([\d.,\s  ]{1,32})/);
   const match = attached ?? worded ?? plain;
   if (!match) return undefined;
   const rawNumber = (match[1] ?? "").trim();

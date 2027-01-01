@@ -43,7 +43,7 @@ export function transcodingFormat(
   transcoding: SoundCloudTranscoding,
 ): TranscodingFormat {
   const { mimeType, preset } = transcoding;
-  const kbps = Number(/(\d+)k/i.exec(preset)?.[1]);
+  const kbps = Number(/(\d{1,6})k/i.exec(preset)?.[1]);
   const bitrate = (fallback: number) =>
     Number.isFinite(kbps) && kbps > 0 ? kbps * 1000 : fallback;
   if (mimeType.includes("opus") || preset.startsWith("opus")) {

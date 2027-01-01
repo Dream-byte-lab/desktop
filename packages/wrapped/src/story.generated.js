@@ -2262,7 +2262,7 @@ SCENES.push({
     }
     fit(line('fl-title', 24, 284, 365, track.title, 200), 365, .6)
     const sub = line('fl-sub', 24, 331, 365, '', 280)
-    sub.innerHTML = esc(T('sum_track', { artist: '\n' })).replace('\n', () => faceTag(track.artist) + esc(track.artist))
+    sub.innerHTML = esc(T('sum_track', { artist: '\n' })).replaceAll('\n', () => faceTag(track.artist) + esc(track.artist))
 
     const short = Math.max(DATA.artists.length, DATA.tracks.length) <= 3
     const list = (x, label, items, shape) => {

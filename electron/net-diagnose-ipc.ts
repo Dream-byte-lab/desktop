@@ -103,6 +103,13 @@ export function registerNetDiagnoseIpc() {
         ms: number;
         error?: string;
       };
+      // Certificate failures worth a second, diagnostic-only look: the
+      // whole point of this check is showing whose certificate answered
+      // (e.g. an intercepting proxy), which a verified connection refuses
+      // to reveal. The fallback socket sends nothing and is destroyed as
+      // soon as the certificate is read; it is never used for data.
+      const CERT_ERROR =
+        /^(CERT_|DEPTH_ZERO|ERR_TLS_CERT|HOSTNAME_MISMATCH|INVALID_CA|SELF_SIGNED|UNABLE_TO_)/;
       const tlsChecks = await Promise.all(
         list.map(
           (host) =>
@@ -110,54 +117,66 @@ export function registerNetDiagnoseIpc() {
               const start = Date.now();
               const done = (patch: Omit<TlsCheck, "host" | "ms">) =>
                 resolve({ host, ms: Date.now() - start, ...patch });
-              let sock: tls.TLSSocket;
-              try {
-                sock = tls.connect(
-                  {
-                    host,
-                    port: 443,
-                    servername: host,
-                    rejectUnauthorized: false,
-                    timeout: 5000,
-                  },
-                  () => {
-                    const cert: Partial<tls.PeerCertificate> =
-                      sock.getPeerCertificate();
-                    const one = (value: string | string[] | undefined) =>
-                      Array.isArray(value) ? value.join(", ") : value;
-                    const subject =
-                      one(cert.subject?.CN) ||
-                      JSON.stringify(cert.subject || {}).slice(0, 120) ||
-                      undefined;
-                    const issuer =
-                      one(cert.issuer?.O) ||
-                      one(cert.issuer?.CN) ||
-                      JSON.stringify(cert.issuer || {}).slice(0, 120) ||
-                      undefined;
-                    const protocol = sock.getProtocol() || undefined;
-                    const authorized = sock.authorized;
-                    sock.destroy();
-                    done({
-                      ok: true,
-                      protocol,
-                      authorized,
-                      ...(subject ? { subject } : {}),
-                      ...(issuer ? { issuer } : {}),
-                    });
-                  },
-                );
-              } catch (err) {
-                done({ ok: false, error: errorText(err).slice(0, 120) });
-                return;
-              }
-              sock!.once("error", (err) => {
-                sock.destroy();
-                done({ ok: false, error: errorCode(err).slice(0, 120) });
-              });
-              sock!.once("timeout", () => {
-                sock.destroy();
-                done({ ok: false, error: "timed out" });
-              });
+              const attempt = (diagnosticOnly: boolean) => {
+                let sock: tls.TLSSocket;
+                try {
+                  sock = tls.connect(
+                    {
+                      host,
+                      port: 443,
+                      servername: host,
+                      // Verified first. Only after verification has
+                      // already failed do we reconnect without it, purely
+                      // to read the offending certificate for the report.
+                      // codeql[js/disabled-certificate-validation]
+                      rejectUnauthorized: !diagnosticOnly,
+                      timeout: 5000,
+                    },
+                    () => {
+                      const cert: Partial<tls.PeerCertificate> =
+                        sock.getPeerCertificate();
+                      const one = (value: string | string[] | undefined) =>
+                        Array.isArray(value) ? value.join(", ") : value;
+                      const subject =
+                        one(cert.subject?.CN) ||
+                        JSON.stringify(cert.subject || {}).slice(0, 120) ||
+                        undefined;
+                      const issuer =
+                        one(cert.issuer?.O) ||
+                        one(cert.issuer?.CN) ||
+                        JSON.stringify(cert.issuer || {}).slice(0, 120) ||
+                        undefined;
+                      const protocol = sock.getProtocol() || undefined;
+                      const authorized = sock.authorized;
+                      sock.destroy();
+                      done({
+                        ok: true,
+                        protocol,
+                        authorized,
+                        ...(subject ? { subject } : {}),
+                        ...(issuer ? { issuer } : {}),
+                      });
+                    },
+                  );
+                } catch (err) {
+                  done({ ok: false, error: errorText(err).slice(0, 120) });
+                  return;
+                }
+                sock!.once("error", (err) => {
+                  sock.destroy();
+                  const code = errorCode(err);
+                  if (!diagnosticOnly && CERT_ERROR.test(code)) {
+                    attempt(true);
+                    return;
+                  }
+                  done({ ok: false, error: code.slice(0, 120) });
+                });
+                sock!.once("timeout", () => {
+                  sock.destroy();
+                  done({ ok: false, error: "timed out" });
+                });
+              };
+              attempt(false);
             }),
         ),
       );

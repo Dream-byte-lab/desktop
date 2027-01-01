@@ -7,6 +7,8 @@ import {
 import { getQueueItems, mapInnertubeRadioTrack } from "../src/mappers/queue";
 import { mapSearchResponse } from "../src/mappers/search";
 import { parsePlayCount } from "../src/mappers/plays";
+import { parseMonthlyListenersCount } from "../src/mappers/monthlyListeners";
+import { toSquareArtworkUrl } from "../src/mappers/thumbnail";
 import { asArray, asRecord } from "../src/json";
 import { fixture } from "./fixture";
 
@@ -31,6 +33,31 @@ describe("play counts", () => {
     ]) {
       expect(parsePlayCount(text)).toBeUndefined();
     }
+  });
+
+  it("rejects crafted overlong counts and listener labels", () => {
+    expect(parsePlayCount(`${"1".repeat(5000)} plays`)).toBeUndefined();
+    expect(parsePlayCount(`${"1,".repeat(5000)}!`)).toBeUndefined();
+    expect(parseMonthlyListenersCount("1.2M monthly listeners")).toBe(
+      1_200_000,
+    );
+    expect(parseMonthlyListenersCount("3,4 millions")).toBe(3_400_000);
+    expect(
+      parseMonthlyListenersCount(`${"1 ".repeat(5000)}million`),
+    ).toBeUndefined();
+  });
+
+  it("rewrites artwork size suffixes whole", () => {
+    const base = "https://yt3.googleusercontent.com/abc";
+    expect(toSquareArtworkUrl(`${base}=w120-h120-l90-rj`)).toBe(
+      `${base}=w512-h512-l90-rj`,
+    );
+    expect(toSquareArtworkUrl(`${base}=s88-c-k-c0x00ffffff-no-rj`)).toBe(
+      `${base}=w512-h512-l90-rj`,
+    );
+    expect(toSquareArtworkUrl("https://example.com/x=w120-h120")).toBe(
+      "https://example.com/x=w120-h120",
+    );
   });
 
   it("puts the plays on an artist's top songs and on the full songs list", () => {

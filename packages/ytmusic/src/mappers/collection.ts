@@ -51,7 +51,9 @@ export function mapInnertubeBrowseTracks(
 
 export function trackCountFrom(value: unknown): number | undefined {
   // "12 songs • 45 minutes" on album pages, "12 tracks" on older and some playlist headers
-  const match = getText(value)?.match(/([\d,]+)\s+(?:songs?|tracks?)\b/i);
+  const match = getText(value)?.match(
+    /([\d,]{1,20})\s{1,4}(?:songs?|tracks?)\b/i,
+  );
   return match ? Number(match[1].replace(/,/g, "")) : undefined;
 }
 

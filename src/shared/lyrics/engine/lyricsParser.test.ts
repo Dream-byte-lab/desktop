@@ -47,6 +47,15 @@ describe("parseRawLyrics ttml", () => {
     );
   });
 
+  it("strips nested tag fragments completely", () => {
+    const nested = `<tt><body><p>Keep <scr<script>ipt>this</p></body></tt>`;
+    const parsed = parseRawLyrics(nested, "ttml");
+
+    // No tag survives, however the fragments nest.
+    expect(parsed.braccatoLyrics).toHaveLength(1);
+    expect(parsed.braccatoLyrics[0]?.words).not.toContain("<");
+  });
+
   it("keeps timing for synced ttml", () => {
     const parsed = parseRawLyrics(syncedTtml, "ttml");
 

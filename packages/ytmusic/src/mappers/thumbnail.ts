@@ -1,8 +1,10 @@
 import type { Cover } from "../types";
 import { asArray, asRecord } from "../json";
 
+// Bounded label length: an unbounded [..]+ before the literal host lets a
+// long crafted URL backtrack polynomially (CodeQL js/polynomial-redos).
 export const artworkHost =
-  /(?:[a-zA-Z0-9_-]+\.googleusercontent\.com|yt3\.ggpht\.com)/i;
+  /(?:[a-zA-Z0-9_-]{1,63}\.googleusercontent\.com|yt3\.ggpht\.com)/i;
 
 interface ThumbnailEntry {
   url: string;
@@ -25,10 +27,13 @@ function isSquareArtwork(entry: ThumbnailEntry): boolean {
 export function toSquareArtworkUrl(url: string, size = 512): string {
   if (!artworkHost.test(url)) return url;
   const suffix = size === 0 ? "=s0" : `=w${size}-h${size}-l90-rj`;
-  if (/=w\d+-h\d+/.test(url))
-    return url.replace(/=w\d+-h\d+(?:-[a-zA-Z0-9_-]+)*/, suffix);
-  if (/=s\d+/.test(url))
-    return url.replace(/=s\d+(?:-[a-zA-Z0-9_-]+)*/, suffix);
+  // One optional suffix group, not (?:-segment)*: the segment class already
+  // includes '-', so a single group consumes the whole suffix, and the
+  // nested quantifiers that backtrack polynomially are gone.
+  if (/=w\d{1,6}-h\d{1,6}/.test(url))
+    return url.replace(/=w\d{1,6}-h\d{1,6}(?:-[a-zA-Z0-9_-]+)?/, suffix);
+  if (/=s\d{1,6}/.test(url))
+    return url.replace(/=s\d{1,6}(?:-[a-zA-Z0-9_-]+)?/, suffix);
   return `${url}${suffix}`;
 }
 

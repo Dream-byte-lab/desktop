@@ -3,8 +3,10 @@ import type { JsonRecord } from "../json";
 // youtube music writes counts in english (every request asks hl=en): "1.6B plays",
 // "884M views", "735K views", "1,234 plays", "1 play"; the accessibility label spells
 // the unit out: "1.6 billion plays"
+// Bounded quantifiers throughout: unbounded [\d,]* against the optional
+// fraction and unit backtracks polynomially on a long digit run.
 const COUNT =
-  /^([\d][\d,]*(?:\.\d+)?)\s*(k|m|b|thousand|million|billion)?\s+(?:plays?|views?)$/i;
+  /^([\d][\d,]{0,20}(?:\.\d{1,6})?)\s{0,4}(k|m|b|thousand|million|billion)?\s{1,4}(?:plays?|views?)$/i;
 
 const MULTIPLIERS: Record<string, number> = {
   k: 1e3,
