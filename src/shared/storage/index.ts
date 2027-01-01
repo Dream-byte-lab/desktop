@@ -5,6 +5,7 @@ export {
   type CachedAudioRecord,
   type CachedLyricsRecord,
   type CachedArtistRecord,
+  type LyricsProviderOption,
 } from "./linerDb";
 export {
   audioCache,

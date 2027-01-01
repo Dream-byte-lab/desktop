@@ -49,8 +49,8 @@ vi.mock("@/shared/ui", () => ({
   Tooltip: ({ children }: any) => <>{children}</>,
 }));
 
-vi.mock("@/features/covers/ui/CoverImage", () => ({
-  default: ({ src, alt }: any) => <img src={src} alt={alt} />,
+vi.mock("@/entities/cover", () => ({
+  CoverImage: ({ src, alt }: any) => <img src={src} alt={alt} />,
 }));
 
 // The pin set and the playlist summaries are controlled per test;
@@ -64,7 +64,7 @@ vi.mock("@/features/library/lib/playlistIdentity", () => ({
   usePinnedPlaylistIds: () => mockState.pinnedIds,
 }));
 
-vi.mock("@/features/library/hooks/usePlaylists", () => ({
+vi.mock("@/entities/playlist", () => ({
   usePlaylistsList: () => ({
     data: { playlists: mockState.playlists, total: mockState.playlists.length },
     error: undefined,

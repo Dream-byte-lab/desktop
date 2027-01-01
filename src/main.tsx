@@ -34,7 +34,7 @@ async function loadRoot(): Promise<React.ReactElement> {
   ] = await Promise.all([
     import("./app/mainWindowServices"),
     import("./app/App"),
-    import("@/shared/ui/RootErrorBoundary"),
+    import("@/app/RootErrorBoundary"),
     hydrateScreenCacheCapped(),
   ]);
   initMainWindowServices();
@@ -60,8 +60,7 @@ async function boot(): Promise<void> {
   } catch (error) {
     console.error("Linerave failed to start:", error);
     try {
-      const { RootErrorFallback } =
-        await import("@/shared/ui/RootErrorFallback");
+      const { RootErrorFallback } = await import("@/app/RootErrorFallback");
       root.render(
         <RootErrorFallback
           error={error instanceof Error ? error : new Error(String(error))}

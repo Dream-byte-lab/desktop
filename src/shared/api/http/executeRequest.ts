@@ -17,11 +17,12 @@ import {
   recordFetchFailure,
   type RequestTrace,
 } from "./failure";
-import { connectionToastsMuted } from "@/features/connectivity";
-import { enterOfflineMode } from "@/features/connectivity/engine/offlineController";
+import { connectionToastsMuted } from "@/shared/connectivity/store/offlineModeStore";
+import { enterOfflineMode } from "@/shared/connectivity/engine/offlineController";
 import { createTranslatorSync, getStoredLocale } from "@/languages";
 import { showToast } from "@/shared/ui/Toast";
 import { claimErrorToast } from "../errorToastGate";
+import { logger } from "@/shared/utils/logger";
 
 function offlineModeAction() {
   const translate = createTranslatorSync(getStoredLocale());
@@ -71,7 +72,6 @@ export interface RequestInput {
   signal?: AbortSignal;
   allowRefresh?: boolean;
   timeoutMs?: number;
-  /** "include" sends the cloudflare edge cookie on auth calls */
   credentials?: RequestCredentials;
   onResponse?: (res: Response) => void;
   edgeRetry?: boolean;
@@ -104,7 +104,7 @@ async function dropRejectedSession(
   const current = getAuthSession();
   if (!current) return;
   if (sentToken && current.accessToken !== sentToken) return;
-  console.warn("[Auth] signed out: the api rejected the session");
+  logger.warn("Auth", "signed out: the api rejected the session");
   setAuthSession(null);
 }
 

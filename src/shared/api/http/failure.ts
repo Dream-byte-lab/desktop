@@ -1,11 +1,11 @@
 import {
-  connectionToastsMuted,
   isConnectivityFailure,
   isPlaybackPath,
-  recordConnectivityFailure,
   statusOf,
   stripQuery,
-} from "@/features/connectivity";
+} from "./failureKind";
+import { reportRequestFailure } from "./failureSink";
+import { connectionToastsMuted } from "@/shared/connectivity/store/offlineModeStore";
 import { createTranslatorSync, getStoredLocale } from "@/languages";
 import { showToast } from "@/shared/ui/Toast";
 import { ApiError } from "../apiError";
@@ -26,7 +26,7 @@ export function recordFailure(
   status: number,
   code?: string,
 ): void {
-  recordConnectivityFailure({
+  reportRequestFailure({
     method: trace.method,
     path: stripQuery(trace.path),
     status,

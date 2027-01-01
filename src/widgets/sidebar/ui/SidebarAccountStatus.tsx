@@ -1,5 +1,5 @@
 import { useAuthStore } from "@/features/auth";
-import { useModalStore } from "@/features/library";
+import { useModalStore } from "@/shared/library/modalStore";
 import { useTranslation } from "@/languages";
 import { Tooltip, UserAvatar } from "@/shared/ui";
 import { cn } from "@/shared/lib";
