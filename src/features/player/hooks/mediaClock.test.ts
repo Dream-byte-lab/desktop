@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { usePlayerStore } from "../store/playerStore";
-import { createMediaClock } from "./mediaClock";
+import { usePlayerStore } from "@/shared/playback/store/playerStore";
+import { createMediaClock } from "@/widgets/fullscreen-player/model/mediaClock";
 
 // The session-liveness predicate is the mixer's own (djSession.isRunning).
 // It is mocked here so each test decides whether a session is live; the
 // clock's session branch must consult it on every call.
 const sessionMock = vi.hoisted(() => ({ running: false }));
+
+vi.mock("@/shared/playback/link", () => ({
+  playbackLink: { remote: false, positionMs: () => 0 },
+}));
 
 vi.mock("@/features/mixer/engine/djSession", () => ({
   djSession: {

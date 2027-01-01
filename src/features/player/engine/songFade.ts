@@ -1,6 +1,6 @@
 import type { PlayerState } from "../store/playerStore";
 import type { Track } from "@/shared/types";
-import { isRadioContext } from "./radioMode";
+import { isRadioContext } from "@/shared/playback/engine/radioMode";
 
 /**
  * Song fade (plain playback only): as a track nears its end the volume

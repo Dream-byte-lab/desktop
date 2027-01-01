@@ -1,29 +1,29 @@
+export { default as ConnectionIssueModal } from "./ui/ConnectionIssueModal";
 export {
   useConnectivityStore,
   recordConnectivityFailure,
-} from "./store/connectivityStore";
-export type { FailureEntry } from "./store/connectivityStore";
+} from "@/shared/connectivity/store/connectivityStore";
+export type { FailureEntry } from "@/shared/connectivity/store/connectivityStore";
 export {
   isConnectivityFailure,
   isPlaybackPath,
   statusOf,
   stripQuery,
-} from "./lib/failureKind";
-export { default as ConnectionIssueModal } from "./ui/ConnectionIssueModal";
+} from "@/shared/api/http/failureKind";
 export {
   useOfflineModeStore,
   isOfflineMode,
   connectionToastsMuted,
   OFFLINE_UNAVAILABLE_MESSAGE,
-} from "./store/offlineModeStore";
-export type { OfflineSource } from "./store/offlineModeStore";
+} from "@/shared/connectivity/store/offlineModeStore";
+export type { OfflineSource } from "@/shared/connectivity/store/offlineModeStore";
 export {
   noteYoutubeTrouble,
   initOfflineMode as initConnectivity,
   retryConnection,
-} from "./engine/offlineController";
+} from "@/shared/connectivity/engine/offlineController";
 export type {
   ConnectionIssue,
   ConnectionVerdict,
   YoutubeReach,
-} from "./lib/classify";
+} from "@/shared/connectivity/lib/classify";

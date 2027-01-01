@@ -37,9 +37,9 @@ vi.mock("@/shared/storage/linerDb", () => ({
 import {
   lyricsCache,
   resolveDisplayedCachedCandidate,
-} from "./store/lyricsCache";
-import { readHeldLyrics } from "./store/lyricsLibrary";
-import type { LyricsProviderOption } from "./store/lyricsStore";
+} from "@/shared/lyrics/store/lyricsCache";
+import { readHeldLyrics } from "@/shared/lyrics/store/lyricsLibrary";
+import type { LyricsProviderOption } from "@/shared/lyrics/store/lyricsStore";
 
 function makeCandidate(
   provider: string,

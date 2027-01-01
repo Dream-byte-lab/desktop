@@ -10,15 +10,15 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/features/covers", () => ({
+vi.mock("@/shared/cover/coverArt", () => ({
   getCoverElement: () => undefined,
   useCoverElement: () => undefined,
   loadCoverElement: async () => null,
   prepareCoverFallback: async () => null,
 }));
 
-import { KawarpEngine } from "./kawarpEngine";
-import { KAWARP_RENDER_SCALE } from "../ui/KawarpWrapper";
+import { KawarpEngine } from "@/widgets/fullscreen-player/model/kawarpEngine";
+import { KAWARP_RENDER_SCALE } from "@/widgets/fullscreen-player/ui/KawarpWrapper";
 import { applyWindowVisibility } from "@/shared/utils/windowVisibility";
 
 // ------------------------------------------------------- manual rAF

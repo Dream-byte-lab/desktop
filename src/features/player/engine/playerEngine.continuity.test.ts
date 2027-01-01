@@ -1,6 +1,9 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
-import { playerEngine, usePlayerStore } from "./playerEngine";
-import { playerRuntime } from "./playerRuntime";
+import {
+  playerEngine,
+  usePlayerStore,
+} from "@/shared/playback/engine/playerEngine";
+import { playerRuntime } from "@/shared/playback/engine/playerRuntime";
 import type { Track } from "@/shared/types";
 
 const mockTrack = (id: string, title: string, durationMs = 180000): Track => ({

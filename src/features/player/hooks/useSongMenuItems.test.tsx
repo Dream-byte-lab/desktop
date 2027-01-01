@@ -6,9 +6,9 @@ import { act } from "react";
 import { useSongMenuItems, SongMenuContext } from "./useSongMenuItems";
 import { showToast } from "@/shared/ui";
 import { ApiError } from "@/shared/api";
-import { playerEngine } from "../engine/playerEngine";
-import { useHiddenStore } from "../store/hiddenStore";
-import { useShareStore } from "@/features/share/store/shareStore";
+import { playerEngine } from "@/shared/playback/engine/playerEngine";
+import { useHiddenStore } from "@/shared/playback/store/hiddenStore";
+import { useShareStore } from "@/shared/share/shareStore";
 import type { DropdownMenuItem } from "@/shared/ui/DropdownMenu";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,13 +20,23 @@ const mocks = vi.hoisted(() => ({
   openRemoveFromPlaylist: vi.fn(),
 }));
 
-vi.mock("@/features/library", () => ({
+vi.mock("@/entities/playlist", () => ({
   usePlaylistsList: () => ({ data: { playlists: mocks.playlists } }),
+}));
+
+vi.mock("@/features/library/hooks/useLibraryMutations", () => ({
   useAddPlaylistTracks: () => ({ mutateAsync: mocks.mutateAsync }),
-  useLikeTrack: () => ({ mutate: vi.fn() }),
-  useUnlikeTrack: () => ({ mutate: vi.fn() }),
+}));
+
+vi.mock("@/shared/library/useLikedTracks", () => ({
   useToggleTrackLike: () => vi.fn(),
+}));
+
+vi.mock("@/shared/library/useIsTrackLiked", () => ({
   useIsTrackLiked: () => false,
+}));
+
+vi.mock("@/shared/library/modalStore", () => ({
   useModalStore: {
     getState: () => ({
       openAddToPlaylist: mocks.openAddToPlaylist,
@@ -103,7 +113,7 @@ describe("useSongMenuItems", () => {
     return () => result;
   }
 
-  it("includes share item for a standard track and copies track link to clipboard", async () => {
+  it("includes share item for a standard track and opens the share window", async () => {
     const getResult = renderHookHelper({
       id: "track-123",
       title: "Tarde o temprano",
@@ -120,9 +130,7 @@ describe("useSongMenuItems", () => {
       shareItem?.onClick?.();
     });
 
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      "https://liner.wtf/t/track-123",
-    );
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
     await act(async () => {});
     expect(useShareStore.getState()).toMatchObject({
       open: true,
@@ -156,9 +164,7 @@ describe("useSongMenuItems", () => {
       shareItem?.onClick?.();
     });
 
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      "https://liner.wtf/t/track-456",
-    );
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
   });
 
   it("includes share item for non-track entities (e.g. album)", () => {
@@ -180,9 +186,7 @@ describe("useSongMenuItems", () => {
       shareItem?.onClick?.();
     });
 
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      "https://liner.wtf/al/album-789",
-    );
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
   });
 
   it.each([undefined, "playlist-1"])(

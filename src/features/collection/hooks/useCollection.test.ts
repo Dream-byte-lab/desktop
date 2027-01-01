@@ -63,7 +63,7 @@ vi.mock("@/features/library/hooks", () => ({
   }),
 }));
 
-vi.mock("@/features/library/hooks/useLikedTracks", () => ({
+vi.mock("@/shared/library/useLikedTracks", () => ({
   likedTracksSnapshot: () => ({
     tracks: likedHolder.tracks,
     fromServer: true,

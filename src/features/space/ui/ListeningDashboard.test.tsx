@@ -91,7 +91,7 @@ vi.mock("../hooks/useListeningStats", () => ({
   useListeningStats: () => holder.state,
 }));
 
-vi.mock("@/features/covers/ui/CoverImage", () => ({ default: () => null }));
+vi.mock("@/entities/cover", () => ({ CoverImage: () => null }));
 
 vi.mock("@/shared/hooks/useStableNavigate", () => ({
   useStableNavigate: () => navigateSpy,

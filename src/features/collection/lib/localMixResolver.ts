@@ -20,7 +20,7 @@ import {
   type HeardEntry,
 } from "@/features/home/hooks/useForYouFeed";
 import { getDailyMixArtists } from "@/features/home/hooks/useDailyMixes";
-import { likedTracksSnapshot } from "@/features/library/hooks/useLikedTracks";
+import { likedTracksSnapshot } from "@/shared/library/useLikedTracks";
 import type { CollectionPageData } from "../hooks/useCollection";
 
 // ---------------------------------------------------------------------

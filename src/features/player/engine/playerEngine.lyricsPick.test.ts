@@ -77,14 +77,14 @@ vi.mock("@/shared/storage/linerDb", () => {
 });
 
 import { api } from "@/shared/api";
-import { playerEngine } from "./playerEngine";
-import { lyricsCache } from "@/features/lyrics/store/lyricsCache";
-import { useLyricsStore } from "@/features/lyrics/store/lyricsStore";
+import { playerEngine } from "@/shared/playback/engine/playerEngine";
+import { lyricsCache } from "@/shared/lyrics/store/lyricsCache";
+import { useLyricsStore } from "@/shared/lyrics/store/lyricsStore";
 import {
   markWrongProvider,
   rememberUserProvider,
   storeLyrics,
-} from "@/features/lyrics/store/lyricsLibrary";
+} from "@/shared/lyrics/store/lyricsLibrary";
 import type {
   LyricsCandidate,
   LyricsStreamEvent,

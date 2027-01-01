@@ -2942,7 +2942,18 @@ export class DjSession {
     );
     this.after(delayMs, () => {
       if (this.activeJoin?.token !== token || !this.context) return;
-      if (this.context.currentTime < blendEndCtxTime - 0.05) {
+      // LR-003: only a running context can land a join. A closed
+      // context will never sound the blend out; a suspended or
+      // interrupted one has a frozen clock, so poll in bounded
+      // steps until it runs again instead of landing early.
+      if (this.context.state === "closed") return;
+      if (this.context.state !== "running") {
+        this.after(250, () =>
+          this.scheduleBlendLanding(token, blendEndCtxTime),
+        );
+        return;
+      }
+      if (this.context.currentTime < blendEndCtxTime) {
         // The clock was frozen (a pause) while the timer ran: the
         // blend has not finished sounding — wait for it properly.
         this.scheduleBlendLanding(token, blendEndCtxTime);

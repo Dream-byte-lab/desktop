@@ -2,7 +2,7 @@ import type { StoreApi, UseBoundStore } from "zustand";
 import { api } from "@/shared/api";
 import { showToast } from "@/shared/ui";
 import { createTranslatorSync, getStoredLocale } from "@/languages";
-import { notifyLibraryChanged } from "../hooks/usePlaylists";
+import { refreshLibrary } from "@/shared/cache/libraryCache";
 import type { ActiveImportState } from "./importStore";
 
 export function watchPendingTrackAfterImport(
@@ -23,12 +23,18 @@ export function watchPendingTrackAfterImport(
     void (async () => {
       const translate = createTranslatorSync(getStoredLocale());
       try {
-        const { added } = await api.addPlaylistTrack(
+        const { added, duplicates } = await api.addPlaylistTrack(
           playlistId,
           pendingTrack.id,
         );
+        if (duplicates > 0) {
+          showToast(translate("common.track_already_in_playlist"), "error", {
+            description: pendingTrack.title || undefined,
+          });
+          return;
+        }
         if (added === 0) throw new Error("track was rejected");
-        notifyLibraryChanged();
+        refreshLibrary();
         showToast(translate("common.added_to_playlist"), "checkmark", {
           description: pendingTrack.title || undefined,
         });

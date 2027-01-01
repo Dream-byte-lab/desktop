@@ -1,3 +1,12 @@
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
 // Perf evidence harness (Wave 3, Item 3) — FullscreenPlayer React
 // commit profile.
 //
@@ -24,6 +33,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
+  useLocation: () => ({ pathname: "/", search: "", hash: "", state: null }),
 }));
 vi.mock("framer-motion", () => {
   const cache: Record<string, unknown> = {};
@@ -59,20 +69,24 @@ vi.mock("framer-motion", () => {
     ),
   };
 });
-vi.mock("@/features/covers", () => ({
+vi.mock("@/entities/cover", () => ({
   preloadCoverArt: async () => {},
   useCoverSrc: (url?: string) => url,
+  CrossfadeCover: () => null,
+  CoverImage: () => null,
 }));
-vi.mock("./KawarpWrapper", () => ({
+vi.mock("@/widgets/fullscreen-player/ui/KawarpWrapper", () => ({
   default: () => <div data-testid="kawarp" />,
 }));
-vi.mock("./AmbientLayer", () => ({
-  default: () => <div data-testid="ambient" />,
+
+vi.mock("@/features/player/ui/LyricsFullscreenView", () => ({
+  LyricsFullscreenView: () => <div data-testid="lyrics-view" />,
 }));
-vi.mock("./CanvasLyricsView", () => ({
+
+vi.mock("@/widgets/fullscreen-player/ui/CanvasLyricsView", () => ({
   CanvasLyricsView: () => <div data-testid="lyrics" />,
 }));
-vi.mock("./PlayerUiElements", () => ({
+vi.mock("@/widgets/fullscreen-player/ui/PlayerUiElements", () => ({
   PlayerUiElements: () => <div data-testid="ui-elements" />,
 }));
 vi.mock("@/languages", () => ({
@@ -85,15 +99,12 @@ vi.mock("@mingcute/react", () => ({
   DownLine: () => <span />,
   Text2Line: () => <span />,
 }));
-vi.mock("./BetaVisualsWarning", () => ({
-  BetaVisualsWarning: () => <div data-testid="beta-warning" />,
-}));
-vi.mock("./FullscreenTopNotch", () => ({
+vi.mock("@/widgets/fullscreen-player/ui/FullscreenTopNotch", () => ({
   FullscreenTopNotch: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
 }));
-vi.mock("./LyricsNotchStatus", () => ({
+vi.mock("@/widgets/fullscreen-player/ui/LyricsNotchStatus", () => ({
   LyricsNotchStatus: () => <div data-testid="lyrics-status" />,
 }));
 vi.mock("@/features/lyrics", async () => {
@@ -104,11 +115,12 @@ vi.mock("@/features/lyrics", async () => {
   return {
     ...actual,
     LyricsProviderIsland: () => <div data-testid="provider-island" />,
+    LyricsNotchControls: () => <div data-testid="lyrics-controls" />,
   };
 });
 
-import { FullscreenPlayer } from "./FullscreenPlayer";
-import { usePlayerStore } from "../store/playerStore";
+import { FullscreenPlayer } from "@/widgets/fullscreen-player/ui/FullscreenPlayer";
+import { usePlayerStore } from "@/shared/playback/store/playerStore";
 import { useLyricsStore } from "@/features/lyrics";
 
 const track = {

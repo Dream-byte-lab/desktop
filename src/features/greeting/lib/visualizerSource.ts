@@ -45,7 +45,7 @@
 //   silent passage), sample() reports not-live: real zeros are
 //   treated as rest, never dressed up as motion.
 
-import { pitchShifter } from "@/features/player/engine/pitchShifter";
+import { pitchShifter } from "@/shared/playback/engine/pitchShifter";
 
 /** Frequency bins actually used, of the analyser's fftSize/2. */
 const BIN_FLOOR = 2;

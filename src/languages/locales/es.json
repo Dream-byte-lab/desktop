@@ -211,6 +211,9 @@
     "users": "Usuarios"
   },
   "home": {
+    "wrapped": "Tu {year}",
+    "wrappedTitle": "Resumen del año",
+    "wrappedSubtitle": "Canciones, artistas y minutos de {year}",
     "speedDial": "Acceso rápido",
     "goodMorning": "Buenos días",
     "goodAfternoon": "Buenas tardes",
@@ -610,7 +613,6 @@
     "made_public": "La lista ahora es pública",
     "made_private": "La lista ahora es privada",
     "visibility_failed": "No se pudo cambiar la visibilidad de la lista",
-    "share_private": "Haz pública la lista para compartirla",
     "playlist": "Lista de reproducción",
     "liked_songs": "Canciones que te gustan",
     "untitled_playlist": "Lista sin título",

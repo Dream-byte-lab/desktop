@@ -16,8 +16,8 @@ function readSource(relativeUrl: string, treePath: string): string {
 }
 
 const pageSource = readSource(
-  "./LibraryPage.tsx",
-  "src/features/library/ui/LibraryPage.tsx",
+  "../../../pages/library/ui/LibraryPage.tsx",
+  "src/pages/library/ui/LibraryPage.tsx",
 );
 
 describe("LibraryPage playlists load failure (S0 companion pins)", () => {

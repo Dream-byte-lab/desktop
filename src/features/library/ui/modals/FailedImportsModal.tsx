@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Dialog from "@/shared/ui/Dialog";
 import { DialogActions, DialogButton } from "@/shared/ui";
-import { notifyLibraryChanged } from "../../hooks/usePlaylists";
+import { refreshLibrary } from "@/shared/cache/libraryCache";
 import {
   failedImportReasonWords,
   failedImports,
@@ -9,7 +9,7 @@ import {
 } from "../../services/import/failures/failedImportsStore";
 import { FAILED_PLAYLIST_TITLE } from "../../services/import/failures/failedPlaylist";
 import { recoverFailedImports } from "../../services/import/failures/recoverFailedImports";
-import { useModalStore } from "../../store/modalStore";
+import { useModalStore } from "@/shared/library/modalStore";
 
 // The visible face of the ONE failed-songs playlist ("Could not
 // import"): every song that could not come across in an import is
@@ -49,14 +49,14 @@ export default function FailedImportsModal() {
   const removeEntry = (entry: FailedImportEntry) => {
     failedImports.remove([entry.key]);
     setEntries(failedImports.list());
-    notifyLibraryChanged();
+    refreshLibrary();
   };
 
   const clearAll = () => {
     failedImports.clear();
     setEntries([]);
     setNotice("");
-    notifyLibraryChanged();
+    refreshLibrary();
   };
 
   const retryAll = async () => {
@@ -65,7 +65,7 @@ export default function FailedImportsModal() {
     setNotice("");
     try {
       const outcome = await recoverFailedImports(entries);
-      if (outcome.recoveredCount > 0) notifyLibraryChanged();
+      if (outcome.recoveredCount > 0) refreshLibrary();
       setEntries(failedImports.list());
       setNotice(
         outcome.recoveredCount > 0

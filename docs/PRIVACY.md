@@ -132,3 +132,24 @@ on.
   [STORAGE.md](./STORAGE.md).
 - The error report on the crash screen, unless you copy it and send it yourself.
 - In development builds only, `renderer.log` with the app's console output.
+
+## Deleting your data
+
+Local data can be cleared by category in Settings → Cache &
+Storage: cached audio, covers, lyrics, metadata and search
+history, and your imported local tracks. [STORAGE.md](./STORAGE.md)
+says exactly what each category removes. Cache clearing
+deliberately never removes your sign-in sessions or settings, and
+there is currently no single "delete everything on this device"
+route; signing out removes the session, and deleting the app's
+`userData` folder (paths in [STORAGE.md](./STORAGE.md)) removes
+the rest.
+
+Account data on the Liner server — profile, library, playlists,
+play history — is held by the upstream service, not by this fork,
+and this repository contains no account-deletion route. That is
+an open item, recorded in [COMPLIANCE.md](./COMPLIANCE.md), not a
+capability this document claims.
+
+Responsible entity for this fork: [ENTITY NAME — to be supplied].
+Contact: [CONTACT EMAIL — to be supplied].

@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach } from "vitest";
-import { parseRawLyrics } from "./engine/lyricsParser";
-import { useLyricsStore } from "./store/lyricsStore";
+import { parseRawLyrics } from "@/shared/lyrics/engine/lyricsParser";
+import { useLyricsStore } from "@/shared/lyrics/store/lyricsStore";
 import type { LyricsCandidate } from "@/shared/contracts/lyrics";
 
 // Regression pin for upstream issue #328 (offset appearing to accumulate

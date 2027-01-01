@@ -1,11 +1,11 @@
 import { memo, useCallback } from "react";
 import { More1Line } from "@mingcute/react";
 import { LuShuffle } from "react-icons/lu";
-import CoverImage from "@/features/covers/ui/CoverImage";
+import { CoverImage } from "@/entities/cover";
 import { playerEngine } from "@/features/player";
 import { useArtist } from "@/features/artist/hooks/useArtist";
 import { useExternalItems } from "@/features/library/hooks/useExternalItems";
-import { useModalStore } from "@/features/library/store/modalStore";
+import { useModalStore } from "@/shared/library/modalStore";
 import { useTranslation } from "@/languages";
 import type { SearchRowItem } from "../lib/searchPageItems";
 

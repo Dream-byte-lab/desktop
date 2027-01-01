@@ -1,9 +1,9 @@
 import { memo, useState } from "react";
 import { useStableNavigate } from "@/shared/hooks/useStableNavigate";
 import ScrollableRow from "@/shared/ui/ScrollableRow";
-import CoverImage from "@/features/covers/ui/CoverImage";
+import { CoverImage } from "@/entities/cover";
 import { usePlaylistGenreLabels } from "@/features/genres/playlistGenreStore";
-import type { LibraryPlaylistSummary } from "@/features/library/hooks/usePlaylists";
+import type { LibraryPlaylistSummary } from "@/entities/playlist";
 import {
   orderPinnedFirst,
   usePinnedPlaylistIds,

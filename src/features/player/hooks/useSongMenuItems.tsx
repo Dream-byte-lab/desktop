@@ -16,26 +16,24 @@ import { ShareForwardLine } from "@mingcute/react";
 import type { DropdownMenuItem } from "@/shared/ui/DropdownMenu";
 import { ApiError, type HiddenKind } from "@/shared/api";
 import type { TrackArtist } from "@/shared/types";
-import { playerEngine } from "../engine/playerEngine";
-import {
-  usePlaylistsList,
-  useAddPlaylistTracks,
-  useToggleTrackLike,
-  useIsTrackLiked,
-  useModalStore,
-} from "@/features/library";
+import { playerEngine } from "@/shared/playback/engine/playerEngine";
+import { usePlaylistsList } from "@/entities/playlist";
+import { useToggleTrackLike } from "@/shared/library/useLikedTracks";
+import { useIsTrackLiked } from "@/shared/library/useIsTrackLiked";
+import { useModalStore } from "@/shared/library/modalStore";
+import { useAddPlaylistTracks } from "@/features/library/hooks/useLibraryMutations";
 import { useTranslation } from "@/languages";
 import { showToast } from "@/shared/ui";
-import { openShare } from "@/features/share/store/shareStore";
+import { openShare } from "@/shared/share/shareStore";
 import { isLocalTrackId } from "@/shared/media/local";
-import { useIsTrackCached } from "@/features/library/cached/hooks/useIsTrackCached";
-import { removeTrackFromCache } from "@/shared/utils/cacheManager";
-import { hasStoredLyrics } from "@/features/lyrics";
+import { useIsTrackCached } from "@/shared/library/cached/hooks/useIsTrackCached";
+import { removeTrackFromCache } from "@/shared/storage/manager/cacheManager";
+import { hasStoredLyrics } from "@/shared/lyrics/store/lyricsLibrary";
 import {
   firstArtist,
   isHiddenTrack,
   useHiddenStore,
-} from "../store/hiddenStore";
+} from "@/shared/playback/store/hiddenStore";
 
 const CLOUD_ONLY_ITEMS = new Set([
   "start-radio",
@@ -68,7 +66,6 @@ export interface SongMenuContext {
   playlistId?: string;
   playlistItemId?: string;
   playlistTitle?: string;
-  /** play queue rows: adds "Remove from queue" (the queue animates the row out) */
   onRemoveFromQueue?: () => void;
   onRemoveFromDevice?: () => void;
 }

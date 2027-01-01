@@ -16,13 +16,14 @@ import type {
   PartySearchRequest,
 } from "./liverave/types";
 import type { MainNetResult } from "./netdiag";
+import type { PlaybackDeviceInfo } from "./playback-device-ipc";
 import type { OverlaySettings } from "./overlay";
 import type { DiscordRpcSettings, DiscordRpcStatePayload } from "./discord";
 import type { TouchBarAction, TouchBarStateUpdate } from "./touchbar";
 import type {
   OverlayAction,
   OverlayStatePayload,
-} from "../src/features/overlay/contracts";
+} from "../src/shared/contracts/overlay";
 import type { NetProbeOptions, NetProbeResult } from "./netprobe/types";
 import type {
   LocalImportResult,
@@ -128,6 +129,7 @@ export interface LinerElectronApi {
     options?: { isDefault?: boolean },
   ) => Promise<void>;
   getAppVersion: () => Promise<string>;
+  getPlaybackDevice?: () => Promise<PlaybackDeviceInfo>;
   getCacheStats: () => Promise<ElectronCacheStats>;
   openCacheFolder: () => Promise<boolean>;
   getStorageLocation: () => Promise<{
@@ -318,6 +320,7 @@ const api: LinerElectronApi = {
   setAppIcon: (dataUrl, options) =>
     ipcRenderer.invoke("app:set-icon", dataUrl, options),
   getAppVersion: () => ipcRenderer.invoke("app:get-version"),
+  getPlaybackDevice: () => ipcRenderer.invoke("app:get-playback-device"),
   getCacheStats: () => ipcRenderer.invoke("storage:get-cache-stats"),
   openCacheFolder: () => ipcRenderer.invoke("shell:open-cache-folder"),
   getStorageLocation: () => ipcRenderer.invoke("storage:get-location"),

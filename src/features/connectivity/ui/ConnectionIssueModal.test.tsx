@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "@/languages/locales/en.json";
-import type { ConnectionIssue } from "../lib/classify";
+import type { ConnectionIssue } from "@/shared/connectivity/lib/classify";
 
 // Pin for the Note 30 F1 copy split: the unreachable verdict
 // renders its own title/desc keys, not the server-error pair.
@@ -53,7 +53,8 @@ vi.mock("@/shared/lib", () => ({
 async function renderModal(issue: ConnectionIssue) {
   const { createRoot } = await import("react-dom/client");
   const { act } = await import("react");
-  const { useOfflineModeStore } = await import("../store/offlineModeStore");
+  const { useOfflineModeStore } =
+    await import("@/shared/connectivity/store/offlineModeStore");
   const { default: ConnectionIssueModal } =
     await import("./ConnectionIssueModal");
   useOfflineModeStore.setState({ issue, country: null });

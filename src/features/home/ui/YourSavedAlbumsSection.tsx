@@ -1,7 +1,7 @@
 import { memo, useState } from "react";
 import { useStableNavigate } from "@/shared/hooks/useStableNavigate";
 import ScrollableRow from "@/shared/ui/ScrollableRow";
-import CoverImage from "@/features/covers/ui/CoverImage";
+import { CoverImage } from "@/entities/cover";
 import type { LibraryItemViewModel } from "@/features/library/types";
 import SectionHeading from "./SectionHeading";
 

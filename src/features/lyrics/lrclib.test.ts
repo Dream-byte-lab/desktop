@@ -15,9 +15,9 @@ import {
   resetLrclibFallbackAttempts,
   isPlainOnlyLrclibFallback,
 } from "./services/lrclib";
-import { parseRawLyrics } from "./engine/lyricsParser";
+import { parseRawLyrics } from "@/shared/lyrics/engine/lyricsParser";
 import type { LyricsCandidate } from "@/shared/contracts/lyrics";
-import { lyricsCache } from "./store/lyricsCache";
+import { lyricsCache } from "@/shared/lyrics/store/lyricsCache";
 
 const HINT = {
   title: "Blue Skies",

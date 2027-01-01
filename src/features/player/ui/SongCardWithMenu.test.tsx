@@ -7,14 +7,26 @@ import SongCardWithMenu from "./SongCardWithMenu";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
 const mocks = vi.hoisted(() => ({
   liked: false,
   likeMutate: vi.fn(),
   unlikeMutate: vi.fn(),
 }));
 
-vi.mock("@/features/library", () => ({
+vi.mock("@/shared/library/useIsTrackLiked", () => ({
   useIsTrackLiked: (id?: string) => (id ? mocks.liked : false),
+}));
+
+vi.mock("@/features/library/hooks/useLibraryMutations", () => ({
   useLikeTrack: () => ({ mutate: mocks.likeMutate }),
   useUnlikeTrack: () => ({ mutate: mocks.unlikeMutate }),
 }));
@@ -25,7 +37,7 @@ vi.mock("../hooks/useSongMenuItems", () => ({
   ],
 }));
 
-vi.mock("../engine/playerEngine", () => ({
+vi.mock("@/shared/playback/engine/playerEngine", () => ({
   playerEngine: { addToQueue: vi.fn() },
 }));
 
@@ -56,11 +68,15 @@ vi.mock("@/features/artist", () => ({
   ArtistLink: ({ name }: { name?: string }) => <span>{name}</span>,
 }));
 
-vi.mock("@/features/covers/ui/CoverImage", () => ({
-  default: () => null,
+vi.mock("@/entities/cover", () => ({
+  CoverImage: () => null,
 }));
 
-vi.mock("@/features/covers/lib/coverArt", () => ({
+vi.mock("@/shared/hooks/useStableNavigate", () => ({
+  useStableNavigate: () => vi.fn(),
+}));
+
+vi.mock("@/shared/cover/coverArt", () => ({
   isCoverReady: () => true,
 }));
 

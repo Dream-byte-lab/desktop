@@ -47,6 +47,7 @@ vi.mock("@/shared/api", () => ({
   api: {
     getHistory: vi.fn(),
   },
+  subscribeAuthSession: () => () => undefined,
   getAuthSession: () =>
     sessionHolder.user ? { user: sessionHolder.user } : null,
   toClientTrack: (track: any) => ({
@@ -65,12 +66,15 @@ vi.mock("@/features/mixer/engine/tasteTracker", () => ({
   getTasteProfile: () => tasteHolder.profile,
 }));
 
-vi.mock("@/features/library/hooks", () => ({
+vi.mock("@/shared/library/useLikedTracks", () => ({
   useLikedTracks: () => ({
     data: { tracks: likedHolder.tracks, total: likedHolder.tracks.length },
     isLoading: likedHolder.isLoading,
     error: likedHolder.error,
   }),
+}));
+
+vi.mock("@/entities/playlist", () => ({
   usePlaylistsList: () => ({
     data: { playlists: playlistsHolder.playlists, total: 0 },
     isLoading: playlistsHolder.isLoading,

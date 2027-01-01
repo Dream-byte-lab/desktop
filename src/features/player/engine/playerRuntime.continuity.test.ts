@@ -2,12 +2,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({ resolvePlaybackStream: vi.fn() }));
 
-vi.mock("./streamResolver", () => ({
+vi.mock("@/shared/playback/engine/streamResolver", () => ({
   resolvePlaybackStream: mocks.resolvePlaybackStream,
 }));
 
-import { playerRuntime, PlayerRuntime } from "./playerRuntime";
-import { usePlayerStore } from "../store/playerStore";
+import {
+  playerRuntime,
+  PlayerRuntime,
+} from "@/shared/playback/engine/playerRuntime";
+import { usePlayerStore } from "@/shared/playback/store/playerStore";
 import type { Track } from "@/shared/types";
 
 const urlStream = {

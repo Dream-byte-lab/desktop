@@ -46,7 +46,7 @@ vi.mock("@/shared/storage", () => ({
   },
 }));
 
-vi.mock("../../player/engine/streamResolver", () => ({
+vi.mock("@/shared/playback/engine/streamResolver", () => ({
   RESOLVE_TIMEOUT_MS: 25_000,
   resolvePlaybackStream: async (
     _track: unknown,

@@ -1,6 +1,6 @@
 import { memo, useCallback, useRef } from "react";
 import { MusicFill } from "@mingcute/react";
-import CoverImage from "@/features/covers/ui/CoverImage";
+import { CoverImage } from "@/entities/cover";
 import { playerEngine } from "@/features/player";
 import { useStableNavigate } from "@/shared/hooks/useStableNavigate";
 import type { Track } from "@/shared/types";

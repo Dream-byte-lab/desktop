@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { api, toClientTrack } from "@/shared/api";
 import type { Track } from "@/shared/types";
 import { freshFor, useCachedResource } from "@/shared/cache/useCachedResource";
-import { useLikedTracks } from "@/features/library/hooks";
+import { useLikedTracks } from "@/shared/library/useLikedTracks";
 import { allInUseGenreLabels } from "@/features/genres/playlistGenreStore";
 import { getTasteProfile } from "@/features/mixer/engine/tasteTracker";
 import { decayProfile } from "@/features/mixer/engine/tasteProfile";

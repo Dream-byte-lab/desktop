@@ -4,12 +4,12 @@ import { useTranslation } from "@/languages";
 import { DialogActions, DialogButton } from "@/shared/ui";
 import Dialog from "@/shared/ui/Dialog";
 import { cn } from "@/shared/lib";
-import { useOfflineModeStore } from "../store/offlineModeStore";
+import { useOfflineModeStore } from "@/shared/connectivity/store/offlineModeStore";
 import {
   enterOfflineForIssue,
   retryConnection,
-} from "../engine/offlineController";
-import type { ConnectionIssue } from "../lib/classify";
+} from "@/shared/connectivity/engine/offlineController";
+import type { ConnectionIssue } from "@/shared/connectivity/lib/classify";
 
 const font = { fontFamily: "var(--font-inter), sans-serif" } as const;
 

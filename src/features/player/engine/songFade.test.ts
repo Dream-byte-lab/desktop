@@ -4,7 +4,7 @@ import {
   songFadeWindowMs,
   MIN_SONG_FADE_MS,
 } from "./songFade";
-import type { PlayerState } from "../store/playerStore";
+import type { PlayerState } from "@/shared/playback/store/playerStore";
 import type { Track } from "@/shared/types";
 
 const track = (id: string, durationMs = 180000): Track => ({

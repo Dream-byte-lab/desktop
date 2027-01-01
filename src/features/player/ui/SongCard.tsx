@@ -3,14 +3,15 @@ import { More2Fill, RepeatFill } from "@mingcute/react";
 import DropdownMenu from "@/shared/ui/DropdownMenu";
 import type { DropdownMenuItem } from "@/shared/ui/DropdownMenu";
 import { useTranslation } from "@/languages";
-import { ArtistLink } from "@/features/artist";
+import { ArtistLink } from "@/entities/artist";
 import HighlightedText from "@/shared/ui/HighlightedText";
 import ExplicitBadge from "@/shared/ui/ExplicitBadge";
 import SourceBadge from "@/shared/ui/SourceBadge";
-import CoverImage from "@/features/covers/ui/CoverImage";
-import { isCoverReady } from "@/features/covers/lib/coverArt";
+import { CoverImage } from "@/entities/cover";
+import { isCoverReady } from "@/shared/cover/coverArt";
 import type { TrackArtist } from "@/shared/types";
 import { useRomanized } from "@/shared/text";
+import { isReorderDragActive } from "@/shared/hooks/useListReorder";
 
 export interface SongCardProps {
   id?: string;
@@ -25,7 +26,6 @@ export interface SongCardProps {
   onDoubleClick?: () => void;
   duration?: string;
   releaseDate?: string;
-  /** replaces the artists of the second line (artist pages: featured artists and plays) */
   subtitle?: React.ReactNode;
   explicit?: boolean;
   imageShape?: "square" | "circle";
@@ -41,7 +41,6 @@ export interface SongCardProps {
   icon?: React.ReactNode;
   showReorderHandle?: boolean;
   onGrabStart?: (e: React.PointerEvent<HTMLDivElement>) => void;
-  /** search query whose matches get marked in the title */
   highlight?: string;
   hideArtists?: boolean;
   trailingAction?: React.ReactNode;
@@ -111,7 +110,7 @@ function SongCard({
       : "p-[8px]";
 
   const handleClick = (e: React.MouseEvent) => {
-    if (typeof window !== "undefined" && window.__linerWasDragging) {
+    if (isReorderDragActive()) {
       e.stopPropagation();
       e.preventDefault();
       return;
@@ -134,7 +133,7 @@ function SongCard({
 
     clickTimerRef.current = setTimeout(() => {
       clickTimerRef.current = null;
-      if (typeof window !== "undefined" && window.__linerWasDragging) return;
+      if (isReorderDragActive()) return;
       onPlay();
     }, 200);
   };

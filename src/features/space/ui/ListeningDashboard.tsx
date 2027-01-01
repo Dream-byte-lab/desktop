@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "@/languages";
 import { EditorialLayout } from "@/shared/ui/layouts";
-import CoverImage from "@/features/covers/ui/CoverImage";
+import { CoverImage } from "@/entities/cover";
 import {
   collectionPath,
   collectionPreviewState,

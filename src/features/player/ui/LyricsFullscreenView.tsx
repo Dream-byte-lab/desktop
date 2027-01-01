@@ -5,20 +5,20 @@ import { useGlassBlur } from "../store/visualModeStore";
 import { useLyricsDisplayStore } from "../store/lyricsDisplayStore";
 import { cn } from "@/shared/lib";
 import { Notch } from "@/shared/ui";
-import { FullscreenTopNotch } from "./FullscreenTopNotch";
-import { LyricsNotchStatus } from "./LyricsNotchStatus";
-import { FullscreenFrameGlass } from "./FullscreenFrameGlass";
+import { FullscreenTopNotch } from "@/widgets/fullscreen-player/ui/FullscreenTopNotch";
+import { LyricsNotchStatus } from "@/widgets/fullscreen-player/ui/LyricsNotchStatus";
+import { FullscreenFrameGlass } from "@/widgets/fullscreen-player/ui/FullscreenFrameGlass";
 import { useLyricsStore, LyricsProviderIsland } from "@/features/lyrics";
-import { preloadCoverArt, useCoverSrc } from "@/features/covers";
-import { CanvasLyricsView } from "./CanvasLyricsView";
-import { FullscreenTimeline } from "./FullscreenTimeline";
-import { FullscreenTransportControls } from "./FullscreenTransportControls";
+import { preloadCoverArt, useCoverSrc } from "@/entities/cover";
+import { CanvasLyricsView } from "@/widgets/fullscreen-player/ui/CanvasLyricsView";
+import { FullscreenTimeline } from "@/widgets/fullscreen-player/ui/FullscreenTimeline";
+import { FullscreenTransportControls } from "@/widgets/fullscreen-player/ui/FullscreenTransportControls";
 import {
   LyricsAccessibilityPanel,
   lyricsLabel,
 } from "./LyricsAccessibilityPanel";
 import { useRadioRecommendations } from "../hooks/useRadioRecommendations";
-import { playerEngine } from "../engine/playerEngine";
+import { playerEngine } from "@/shared/playback/engine/playerEngine";
 import { useTranslation } from "@/languages";
 import type { Track } from "@/shared/types/track";
 

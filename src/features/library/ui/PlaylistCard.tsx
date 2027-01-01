@@ -4,9 +4,9 @@ import { PlaylistFill } from "@mingcute/react";
 import DropdownMenu from "@/shared/ui/DropdownMenu";
 import type { DropdownMenuItem } from "@/shared/ui/DropdownMenu";
 import type { PlaylistVariant } from "../types";
-import CoverImage from "@/features/covers/ui/CoverImage";
 import { PlaylistGenreChips } from "./PlaylistGenreEditor";
 import { useRomanized } from "@/shared/text";
+import { CoverImage } from "@/entities/cover";
 import { cn } from "@/shared/lib";
 
 export interface PlaylistCardProps {

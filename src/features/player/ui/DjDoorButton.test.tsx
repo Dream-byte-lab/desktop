@@ -16,7 +16,7 @@ vi.mock("@/features/mixer/engine/djSession", () => ({
 
 import { djSession } from "@/features/mixer/engine/djSession";
 import { useDjModeStore } from "@/features/mixer/store/djModeStore";
-import { usePlayerStore } from "../store/playerStore";
+import { usePlayerStore } from "@/shared/playback/store/playerStore";
 import { DjDoorButton } from "./DjDoorButton";
 
 function makeTrack(id: string): Track {

@@ -1,3 +1,12 @@
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
 // @vitest-environment jsdom
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -37,11 +46,15 @@ vi.mock("@/shared/ui/ExplicitBadge", () => ({
   default: () => null,
 }));
 
-vi.mock("@/features/covers/ui/CoverImage", () => ({
-  default: () => null,
+vi.mock("@/entities/cover", () => ({
+  CoverImage: () => null,
 }));
 
-vi.mock("@/features/covers/lib/coverArt", () => ({
+vi.mock("@/shared/hooks/useStableNavigate", () => ({
+  useStableNavigate: () => vi.fn(),
+}));
+
+vi.mock("@/shared/cover/coverArt", () => ({
   isCoverReady: () => true,
 }));
 

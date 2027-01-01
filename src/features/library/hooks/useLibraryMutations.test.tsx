@@ -8,30 +8,44 @@ import { act } from "react";
 
 const hoisted = vi.hoisted(() => ({
   session: { accessToken: "token-a", user: { id: "u1" } } as any,
-}));
-
-vi.mock("@/shared/api", () => ({
   api: {
     likeTrack: vi.fn(),
     unlikeTrack: vi.fn(),
     listLikedTracks: vi.fn(),
   },
-  getAuthSession: () => hoisted.session,
-  toClientTrack: (track: any) => ({
-    id: track.id,
-    title: track.title || "",
-    artists: track.artists || "",
-    coverUrl: track.coverUrl || "",
-    durationMs: track.durationMs || 0,
-    playCount: track.playCount || 0,
-  }),
 }));
 
-vi.mock("./usePlaylists", () => ({
-  notifyLibraryChanged: () =>
-    window.dispatchEvent(new Event("library:changed")),
-  evictPlaylistFromCache: () => {},
+vi.mock("@/shared/api/auth-session", () => ({
+  getAuthSession: () => hoisted.session,
+  subscribeAuthSession: () => () => undefined,
 }));
+
+vi.mock("@/shared/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/api")>();
+  return {
+    ...actual,
+    api: hoisted.api,
+    getAuthSession: () => hoisted.session,
+    subscribeAuthSession: () => () => undefined,
+  };
+});
+
+vi.mock("@/entities/playlist", () => ({
+  evictPlaylistFromCache: () => undefined,
+  rememberCreatedPlaylist: () => undefined,
+}));
+
+vi.mock("@/shared/cache/libraryCache", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/shared/cache/libraryCache")>();
+  return {
+    ...actual,
+    refreshLibrary: () => {
+      window.dispatchEvent(new Event("library:changed"));
+      actual.refreshLibrary();
+    },
+  };
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -55,7 +69,7 @@ type Setup = Awaited<ReturnType<typeof setup>>;
 async function setup() {
   vi.resetModules();
   vi.clearAllMocks();
-  const liked = await import("./useLikedTracks");
+  const liked = await import("@/shared/library/useLikedTracks");
   const muts = await import("./useLibraryMutations");
   const { api } = await import("@/shared/api");
 
@@ -226,7 +240,7 @@ describe("useLikeTrack / useUnlikeTrack race-proofing", () => {
     );
   });
 
-  it("turns a burst of three toggles into one debounced library:changed", async () => {
+  it("turns a burst of three toggles into one debounced library refresh", async () => {
     current = await setup();
     const { hooks } = current;
 

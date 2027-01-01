@@ -186,6 +186,8 @@ this in more detail.
   "Clear cache" removes.
 - [Privacy](docs/PRIVACY.md) — everything the app sends off your device, and
   what party guests can see.
+- [Compliance](docs/COMPLIANCE.md) — the compliance checklist, including
+  what is still open.
 - [Translations](docs/I18N.md) — adding strings, plurals and languages.
 - [FAQ](docs/FAQ.md) — answers to the most common problems.
 - [Contributing](CONTRIBUTING.md) — how changes are made, here and upstream.

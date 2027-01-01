@@ -25,8 +25,8 @@ vi.mock("@/features/player", () => ({
   },
 }));
 
-vi.mock("@/features/covers/ui/CoverImage", () => ({
-  default: () => null,
+vi.mock("@/entities/cover", () => ({
+  CoverImage: () => null,
 }));
 
 function makeTrack(id: string): Track {

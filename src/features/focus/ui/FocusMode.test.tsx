@@ -45,7 +45,7 @@ vi.mock("@/languages", () => ({
   }),
 }));
 
-vi.mock("@/features/covers", () => ({
+vi.mock("@/entities/cover", () => ({
   CoverImage: ({ src, alt }: any) => <img src={src} alt={alt} />,
 }));
 

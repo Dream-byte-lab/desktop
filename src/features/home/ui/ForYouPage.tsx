@@ -12,7 +12,7 @@ import { useForYouRecommendations } from "../hooks/useForYouRecommendations";
 import type { ForYouMix } from "../lib/forYouFeed";
 import type { PopularItem } from "../hooks/usePopularTracks";
 import type { Track } from "@/shared/types";
-import HomePageSkeleton from "./HomePageSkeleton";
+import HomePageSkeleton from "@/pages/home/ui/HomePageSkeleton";
 import ForYouRecommendations from "./ForYouRecommendations";
 import PopularTracksSection from "./PopularTracksSection";
 import SectionHeading from "./SectionHeading";

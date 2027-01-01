@@ -1,7 +1,7 @@
 import { ThemeProvider } from "next-themes";
 import GlobalTooltip from "@/shared/ui/GlobalTooltip";
-import { OverlayPlayer } from "@/features/overlay/ui/OverlayPlayer";
-import { useAccentSync } from "@/features/settings/hooks/useAccentSync";
+import { OverlayPlayer } from "@/features/overlay";
+import { useAccentSync } from "@/shared/preferences/useAccentSync";
 import { getAuthSession } from "@/shared/api/auth-session";
 import "./globals.css";
 

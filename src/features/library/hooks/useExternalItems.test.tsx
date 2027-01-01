@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { useExternalItems, type EntityType } from "./useExternalItems";
 import { api } from "@/shared/api";
 import { clearScreenCache } from "@/shared/cache/screenCache";
+import { refreshLibrary } from "@/shared/cache/libraryCache";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -17,6 +18,11 @@ vi.mock("@/shared/api", () => ({
   mediaUrl: (url: string) => url,
   toMaxQualityAvatarUrl: (url: string) => (url ? `${url}#max` : url),
   getAuthSession: () => (globalThis as any).__testAuthSession ?? null,
+  subscribeAuthSession: (listener: () => void) => {
+    const listeners = ((globalThis as any).__authListeners ??= new Set());
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
 }));
 
 const artistsResponse = {
@@ -29,7 +35,6 @@ const artistsResponse = {
       },
       savedAt: "2026-10-20T10:00:00.000Z",
     },
-    // an old row that holds nothing but the id
     { id: "a2", snapshot: null, savedAt: "2026-10-19T10:00:00.000Z" },
   ],
 };
@@ -343,7 +348,7 @@ describe("useExternalItems", () => {
       ],
     } as any);
     await act(async () => {
-      window.dispatchEvent(new Event("library:changed"));
+      refreshLibrary();
     });
     expect(latest?.data.map((item) => item.id)).toEqual(["al2"]);
 
@@ -417,7 +422,7 @@ describe("useExternalItems", () => {
     expect(latest?.data[0]?.imageUrl).toBe("sza.jpg#max");
   });
 
-  it("retains hydration across a library:changed refresh without duplicate calls", async () => {
+  it("retains hydration across a library refresh without duplicate calls", async () => {
     vi.mocked(api.listSavedCollections).mockResolvedValue({
       items: [
         { id: "al1", snapshot: null, savedAt: "2026-10-21T09:00:00.000Z" },
@@ -439,7 +444,7 @@ describe("useExternalItems", () => {
     expect(api.getAlbum).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      window.dispatchEvent(new Event("library:changed"));
+      refreshLibrary();
     });
     await flush();
 
@@ -477,7 +482,7 @@ describe("useExternalItems", () => {
       ],
     } as any);
     await act(async () => {
-      window.dispatchEvent(new Event("library:changed"));
+      refreshLibrary();
     });
     expect(latest?.data[0]?.title).toBe("Refreshed Album");
 
@@ -529,7 +534,7 @@ describe("useExternalItems", () => {
       ],
     } as any);
     await act(async () => {
-      window.dispatchEvent(new Event("library:changed"));
+      refreshLibrary();
     });
     await flush();
     expect(latest?.data.map((item) => item.id)).toEqual(["al2"]);
@@ -551,7 +556,7 @@ describe("useExternalItems", () => {
       tracks: [],
     } as any);
     await act(async () => {
-      window.dispatchEvent(new Event("library:changed"));
+      refreshLibrary();
     });
     await flush();
 
@@ -589,7 +594,8 @@ describe("useExternalItems", () => {
     const pending = deferred<any>();
     vi.mocked(api.getAlbum).mockReturnValue(pending.promise);
     await act(async () => {
-      window.dispatchEvent(new Event("auth:changed"));
+      for (const listener of (globalThis as any).__authListeners ?? [])
+        listener();
     });
     expect(api.getAlbum).toHaveBeenCalledTimes(2);
     expect(latest?.data[0]?.title).toBe("al1");

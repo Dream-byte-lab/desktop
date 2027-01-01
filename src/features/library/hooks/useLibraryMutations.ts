@@ -2,10 +2,10 @@ import { useCallback, useState } from "react";
 import { api } from "@/shared/api";
 import { isPersonalYoutubeSystemPlaylist } from "@/shared/youtube";
 import {
-  notifyLibraryChanged,
   evictPlaylistFromCache,
   rememberCreatedPlaylist,
-} from "./usePlaylists";
+} from "@/entities/playlist";
+import { refreshLibrary } from "@/shared/cache/libraryCache";
 import {
   forgetSavedItem,
   rememberSavedItem,
@@ -16,8 +16,7 @@ import {
   beginOptimisticLike,
   beginOptimisticUnlike,
   currentLikedAccountKey,
-  toggleTrackLike,
-} from "./useLikedTracks";
+} from "@/shared/library/useLikedTracks";
 
 type Options = {
   onSuccess?: (...args: any[]) => void;
@@ -32,7 +31,7 @@ function useMutation<T, R = unknown>(action: (input: T) => Promise<R>) {
       setIsPending(true);
       try {
         const result = await action(input);
-        notifyLibraryChanged();
+        refreshLibrary();
         return result;
       } finally {
         setIsPending(false);
@@ -201,7 +200,7 @@ function enqueueTrackMutation<T>(
 /**
  * Like/unlike successes reload the liked list through one shared
  * trailing debounce: a burst of toggles produces a single
- * library:changed (and therefore a single refetch), not one per toggle.
+ * library refresh (and therefore a single refetch), not one per toggle.
  * Other mutation types keep notifying immediately via useMutation.
  */
 const LIKE_NOTIFY_DEBOUNCE_MS = 300;
@@ -211,7 +210,7 @@ export function notifyLikeLibraryChangedDebounced() {
   if (likeNotifyTimer) clearTimeout(likeNotifyTimer);
   likeNotifyTimer = setTimeout(() => {
     likeNotifyTimer = null;
-    notifyLibraryChanged();
+    refreshLibrary();
   }, LIKE_NOTIFY_DEBOUNCE_MS);
 }
 
@@ -272,29 +271,4 @@ export function useLikeTrack() {
 
 export function useUnlikeTrack() {
   return useTrackLikeMutation("unlike");
-}
-
-/**
- * Fire-and-forget toggle for menus and buttons that only need the
- * resulting state: flips optimistically and lets the desired-state
- * sync in useLikedTracks walk the server to the last click.
- */
-export function useToggleTrackLike() {
-  return useCallback(
-    (
-      trackId: string,
-      options?: {
-        onSuccess?: (liked: boolean) => void;
-        onError?: (error: unknown) => void;
-      },
-    ): boolean => {
-      const { liked, settled } = toggleTrackLike(trackId);
-      settled.then(
-        () => options?.onSuccess?.(liked),
-        (error) => options?.onError?.(error),
-      );
-      return liked;
-    },
-    [],
-  );
 }

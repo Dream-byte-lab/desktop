@@ -10,7 +10,7 @@ import {
 import { useTranslation } from "@/languages";
 import { cn } from "@/shared/lib";
 import { PANEL_GLASS_CLASS } from "@/shared/ui/Panel";
-import { CoverImage } from "@/features/covers";
+import { CoverImage } from "@/entities/cover";
 import { playerEngine, useGlassBlur, usePlayerState } from "@/features/player";
 import { djSession } from "@/features/mixer/engine/djSession";
 import { preparedTrack } from "@/features/mixer/engine/trackSource";

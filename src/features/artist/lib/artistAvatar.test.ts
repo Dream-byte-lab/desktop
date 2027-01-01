@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { sizedAvatarUrl } from "./artistAvatar";
+import { sizedAvatarUrl } from "@/shared/artist/artistAvatar";
 
 vi.mock("@/shared/api", () => ({
   api: { getArtistImage: vi.fn() },

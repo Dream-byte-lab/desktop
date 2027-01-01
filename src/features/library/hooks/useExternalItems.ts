@@ -9,6 +9,7 @@ import type {
   ArtistSnapshotInput,
   CollectionSnapshotInput,
 } from "@/shared/contracts";
+import { onLibraryChanged } from "@/shared/cache/libraryCache";
 import { readScreenCache, writeScreenCache } from "@/shared/cache/screenCache";
 import {
   freshFor,
@@ -75,8 +76,6 @@ function savedCollection(
   };
 }
 
-// rows saved before snapshots were required hold only the id: they still
-// open, with the id as their title and no cover
 async function loadSavedItems(
   type: EntityType,
 ): Promise<LibraryItemViewModel[]> {
@@ -134,12 +133,17 @@ export function forgetSavedItem(type: EntityType, id: string) {
   );
 }
 
-export function reloadSavedItems(type: EntityType) {
+export async function reloadSavedItems(type: EntityType): Promise<boolean> {
   const current = currentSavedItems(type);
-  if (!current) return;
-  void revalidateResource(current.key, () => loadSavedItems(type), {
-    force: true,
-  });
+  if (!current) return true;
+  let loaded = true;
+  const load = () =>
+    loadSavedItems(type).catch((error: unknown) => {
+      loaded = false;
+      throw error;
+    });
+  await revalidateResource(current.key, load, { force: true });
+  return loaded;
 }
 
 /**
@@ -210,12 +214,16 @@ export function useExternalItems(type: EntityType) {
     SAVED_ITEMS_POLICY,
   );
 
-  useEffect(() => {
-    const refresh = () =>
-      void revalidateResource(key, () => loadSavedItems(type), { force: true });
-    window.addEventListener("library:changed", refresh);
-    return () => window.removeEventListener("library:changed", refresh);
-  }, [key, type]);
+  useEffect(
+    () =>
+      onLibraryChanged(
+        () =>
+          void revalidateResource(key, () => loadSavedItems(type), {
+            force: true,
+          }),
+      ),
+    [key, type],
+  );
 
   // Hydrated details, scoped to the exact owner+type cache key that
   // produced them: a patch recorded under one scope is never applied

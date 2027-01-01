@@ -9,7 +9,7 @@ import {
   useAddPlaylistTracks,
   useCreatePlaylist,
 } from "../../hooks";
-import { notifyLibraryChanged } from "../../hooks/usePlaylists";
+import { refreshLibrary } from "@/shared/cache/libraryCache";
 import Dialog from "@/shared/ui/Dialog";
 import {
   useToast,
@@ -19,7 +19,7 @@ import {
 } from "@/shared/ui";
 import { useTranslation } from "@/languages";
 import { listFailedImports } from "../../services/import/failures/failedImportsStore";
-import { useModalStore } from "../../store/modalStore";
+import { useModalStore } from "@/shared/library/modalStore";
 import { useImportStore } from "../../store/importStore";
 import { resolveApiErrorMessage } from "@/shared/api";
 import { isYoutubeHost } from "@/shared/youtube";
@@ -63,7 +63,6 @@ function useHeightTween() {
   return { attach, style, start };
 }
 
-// mirrors backend detectImportSource, labels only
 function detectSourceLabel(raw: string): string | null {
   try {
     let text = raw.trim();
@@ -84,7 +83,7 @@ function detectSourceLabel(raw: string): string | null {
     )
       return "Apple Music";
   } catch {
-    // not a url yet
+    return null;
   }
   return null;
 }
@@ -179,7 +178,7 @@ export default function CreatePlaylistModal() {
         title: trimmed.slice(0, TITLE_MAX),
         description: description.trim() || undefined,
       });
-      notifyLibraryChanged();
+      refreshLibrary();
 
       if (pendingTrack) {
         try {

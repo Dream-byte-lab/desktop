@@ -11,19 +11,19 @@ import type { Lyric } from "@braccato/parsers";
 import {
   useLyricsStore,
   type LyricsProviderOption,
-} from "../store/lyricsStore";
-import { lyricsCache } from "../store/lyricsCache";
+} from "@/shared/lyrics/store/lyricsStore";
+import { lyricsCache } from "@/shared/lyrics/store/lyricsCache";
 import {
   clearWrongProvider,
   markWrongProvider,
   rememberUserProvider,
-} from "../store/lyricsLibrary";
+} from "@/shared/lyrics/store/lyricsLibrary";
 import {
   LyricsProviderIsland,
   useOffsetControlVisible,
 } from "./LyricsProviderIsland";
 import { ReportLyricsDialog, type ReportedTrack } from "./ReportLyricsDialog";
-import { usePlayerStore } from "@/features/player/store/playerStore";
+import { usePlayerStore } from "@/shared/playback/store/playerStore";
 import { useTranslation } from "@/languages";
 import { cn } from "@/shared/lib";
 import type { LyricsSyncLevel } from "@/shared/contracts/lyrics";

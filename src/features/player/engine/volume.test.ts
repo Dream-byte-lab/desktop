@@ -5,7 +5,7 @@ import {
   MAX_USER_VOLUME,
   toVolumeGain,
   toVolumeLevel,
-} from "./volume";
+} from "@/shared/playback/engine/volume";
 
 describe("volume mapping — 100% at 70% travel, boost to 500%", () => {
   it("exports the fixed contract constants", () => {

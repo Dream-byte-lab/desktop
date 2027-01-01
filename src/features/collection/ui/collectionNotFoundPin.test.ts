@@ -19,8 +19,8 @@ function readSource(relativeUrl: string, treePath: string): string {
 }
 
 const pageSource = readSource(
-  "./CollectionPage.tsx",
-  "src/features/collection/ui/CollectionPage.tsx",
+  "../../../pages/collection/ui/CollectionPage.tsx",
+  "src/pages/collection/ui/CollectionPage.tsx",
 );
 const hookSource = readSource(
   "../hooks/useCollection.ts",

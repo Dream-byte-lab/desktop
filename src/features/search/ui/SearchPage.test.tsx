@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import SearchPage from "./SearchPage";
-import { useSearchHistoryStore } from "../store/searchHistoryStore";
+import { useSearchHistoryStore } from "@/shared/search/searchHistoryStore";
 
 // @ts-expect-error - act support flag in vitest browserless DOM environment
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -129,7 +129,7 @@ vi.mock("@/features/library/hooks/useExternalItems", () => ({
   useExternalItems: () => ({ data: [], isLoading: false }),
 }));
 
-vi.mock("@/features/library/store/modalStore", () => ({
+vi.mock("@/shared/library/modalStore", () => ({
   useModalStore: Object.assign(() => ({}), {
     getState: () => ({
       openAddToLibrary: vi.fn(),
@@ -168,8 +168,8 @@ vi.mock("@/features/player/ui/SongCardWithMenu", () => ({
   ),
 }));
 
-vi.mock("@/features/covers/ui/CoverImage", () => ({
-  default: ({ alt }: any) => <span data-cover-alt={alt} />,
+vi.mock("@/entities/cover", () => ({
+  CoverImage: ({ alt }: any) => <span data-cover-alt={alt} />,
 }));
 
 vi.mock("@/features/collection/ui/AlbumCard", () => ({

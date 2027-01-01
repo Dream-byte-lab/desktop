@@ -2,13 +2,13 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { VolumeCross, VolumeLoud, VolumeSmall } from "@solar-icons/react";
 import { useTranslation } from "@/languages";
 import { cn } from "@/shared/lib";
-import { usePlayerState } from "../hooks/usePlayerState";
-import { playerEngine } from "../engine/playerEngine";
+import { usePlayerState } from "@/shared/playback/usePlayerState";
+import { playerEngine } from "@/shared/playback/engine/playerEngine";
 import {
   FULL_VOLUME_LEVEL,
   toVolumeGain,
   toVolumeLevel,
-} from "../engine/volume";
+} from "@/shared/playback/engine/volume";
 import { usePlayerStore } from "../store/playerStore";
 
 export interface VolumeColumnProps {

@@ -58,7 +58,7 @@ vi.mock("../hooks/useListeningHistory", () => ({
   useListeningHistory: () => holder.state,
 }));
 
-vi.mock("@/features/covers/ui/CoverImage", () => ({ default: () => null }));
+vi.mock("@/entities/cover", () => ({ CoverImage: () => null }));
 
 import ListeningHistoryPage from "./ListeningHistoryPage";
 import {

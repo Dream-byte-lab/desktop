@@ -26,8 +26,8 @@ import { useSearchTracks } from "../hooks/useSearchTracks";
 import { useSearchArtists } from "../hooks/useSearchArtists";
 import { useSearchAlbums } from "../hooks/useSearchAlbums";
 import { useSearchPlaylists } from "../hooks/useSearchPlaylists";
-import { useSearchHistoryStore } from "../store/searchHistoryStore";
-import { SearchHistoryList } from "./SearchHistoryList";
+import { useSearchHistoryStore } from "@/shared/search/searchHistoryStore";
+import { SearchHistoryList } from "@/widgets/search-results/ui/SearchHistoryList";
 import { SearchHeroArtist } from "./SearchHeroArtist";
 import {
   formatSearchDuration,

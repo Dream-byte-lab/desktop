@@ -34,7 +34,10 @@ vi.mock("@/features/mixer/engine/djSession", () => ({
   djSession: dj.transport,
 }));
 
-import { playerEngine, usePlayerStore } from "./playerEngine";
+import {
+  playerEngine,
+  usePlayerStore,
+} from "@/shared/playback/engine/playerEngine";
 import { api } from "@/shared/api";
 import type { Track } from "@/shared/types";
 

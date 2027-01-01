@@ -3,7 +3,7 @@ import type { Track } from "@/shared/types";
 import {
   RESOLVE_TIMEOUT_MS,
   resolvePlaybackStream,
-} from "../../player/engine/streamResolver";
+} from "@/shared/playback/engine/streamResolver";
 import {
   audioFingerprint,
   mixdownToMono,

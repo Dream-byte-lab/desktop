@@ -1,42 +1,8 @@
 export {
-  parseRawLyrics,
-  applyLyricsOffset,
-  type ParsedLyrics,
-  type WordData,
-} from "./engine/lyricsParser";
-export {
   useLyricsStore,
   hasSyncedLyricsSources,
   type LyricsProviderOption,
-} from "./store/lyricsStore";
-export {
-  lyricsCache,
-  isLyricsCandidate,
-  shouldCacheLyricsCandidate,
-  isProvisionalLyricsCandidate,
-  mergeLyricsProvider,
-  compareLyricsCandidates,
-  isBetterLyricsCandidate,
-  isWordLevelSync,
-  lyricsTtlMs,
-  resolveDisplayedCachedCandidate,
-  type CachedLyricsItem,
-} from "./store/lyricsCache";
-export {
-  readHeldLyrics,
-  storeLyrics,
-  needsServerCheck,
-  conditionalEtag,
-  markLyricsChecked,
-  rememberUserProvider,
-  markWrongProvider,
-  clearWrongProvider,
-  markLyricsStale,
-  markAllLyricsStale,
-  hasStoredLyrics,
-  removeStoredLyrics,
-  type HeldLyrics,
-} from "./store/lyricsLibrary";
+} from "@/shared/lyrics/store/lyricsStore";
 export {
   useLyricsAnimator,
   type LyricsWord,

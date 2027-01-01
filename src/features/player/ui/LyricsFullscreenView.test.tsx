@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Lyric } from "@braccato/parsers";
-import { usePlayerStore } from "../store/playerStore";
+import { usePlayerStore } from "@/shared/playback/store/playerStore";
 import { useLyricsDisplayStore } from "../store/lyricsDisplayStore";
 import type { Track } from "@/shared/types/track";
 
@@ -19,18 +19,28 @@ const lyricsState = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/features/lyrics", () => ({
-  useLyricsStore: () => lyricsState.current,
-  LyricsProviderIsland: () => null,
-}));
+vi.mock("@/features/lyrics", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/features/lyrics")>();
+  return {
+    ...actual,
+    useLyricsStore: () => lyricsState.current,
+    LyricsProviderIsland: () => null,
+    LyricsReportMenu: () => null,
+    LyricsNotchControls: () => null,
+  };
+});
 
-vi.mock("@/features/covers", () => ({
+vi.mock("@/entities/cover", () => ({
   useCoverSrc: (url: string | undefined) => url,
   preloadCoverArt: () => Promise.resolve(),
 }));
 
-vi.mock("../engine/playerEngine", () => ({
-  playerEngine: { playTrack: vi.fn(() => Promise.resolve()) },
+vi.mock("@/shared/playback/engine/playerEngine", () => ({
+  playerEngine: {
+    playTrack: vi.fn(() => Promise.resolve()),
+    getSnapshot: () => ({ status: "paused", positionMs: 0 }),
+    subscribe: () => () => undefined,
+  },
 }));
 
 vi.mock("../hooks/useRadioRecommendations", () => ({
@@ -41,16 +51,16 @@ vi.mock("../hooks/useRadioRecommendations", () => ({
   }),
 }));
 
-vi.mock("./CanvasLyricsView", () => ({
+vi.mock("@/widgets/fullscreen-player/ui/CanvasLyricsView", () => ({
   CanvasLyricsView: () => <div data-testid="canvas-lyrics" />,
 }));
-vi.mock("./FullscreenTimeline", () => ({
+vi.mock("@/widgets/fullscreen-player/ui/FullscreenTimeline", () => ({
   FullscreenTimeline: () => <div data-testid="timeline" />,
 }));
-vi.mock("./FullscreenTransportControls", () => ({
+vi.mock("@/widgets/fullscreen-player/ui/FullscreenTransportControls", () => ({
   FullscreenTransportControls: () => <div data-testid="transport" />,
 }));
-vi.mock("./FullscreenFrameGlass", () => ({
+vi.mock("@/widgets/fullscreen-player/ui/FullscreenFrameGlass", () => ({
   FullscreenFrameGlass: () => null,
 }));
 

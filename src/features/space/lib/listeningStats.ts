@@ -24,7 +24,7 @@
 // parameter — the hooks do the fetching and the clocks.
 
 import { toClientTrack } from "@/shared/api";
-import { isArtistId } from "@/features/artist/lib/artistResolver";
+import { isArtistId } from "@/entities/artist/lib/artistResolver";
 import type { PlaybackHistoryItem } from "@/shared/contracts/history";
 import type { CachedPlayEventRecord } from "@/shared/storage/linerDb";
 import type { Track } from "@/shared/types";

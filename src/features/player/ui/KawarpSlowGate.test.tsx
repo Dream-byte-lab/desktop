@@ -19,18 +19,18 @@ const engine = vi.hoisted(() => ({
   setSlowGate: vi.fn(),
 }));
 
-vi.mock("../engine/kawarpEngine", () => ({
+vi.mock("@/widgets/fullscreen-player/model/kawarpEngine", () => ({
   KawarpEngine: vi.fn(function KawarpEngine() {
     return engine;
   }),
 }));
-vi.mock("@/features/covers", () => ({
+vi.mock("@/shared/cover/coverArt", () => ({
   getCoverElement: () => undefined,
   useCoverElement: () => undefined,
 }));
 
-import { KawarpWrapper } from "./KawarpWrapper";
-import { usePlayerStore } from "../store/playerStore";
+import { KawarpWrapper } from "@/widgets/fullscreen-player/ui/KawarpWrapper";
+import { usePlayerStore } from "@/shared/playback/store/playerStore";
 
 /** Make the wrapper's WebGL probe see a hardware renderer. */
 function stubHardwareWebGL() {

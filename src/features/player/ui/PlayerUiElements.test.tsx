@@ -6,10 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error - act support flag in vitest browserless DOM environment
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+vi.mock("react-router-dom", () => ({
+  useLocation: () => ({ pathname: "/", search: "", hash: "", state: null }),
+  useNavigate: () => vi.fn(),
+}));
+
 vi.mock("framer-motion", () => {
   const cache: Record<string, any> = {};
   return {
     AnimatePresence: ({ children }: any) => <>{children}</>,
+    useReducedMotion: () => false,
     motion: new Proxy(
       {},
       {
@@ -59,7 +65,7 @@ vi.mock("@/languages", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-import { PlayerUiElements } from "./PlayerUiElements";
+import { PlayerUiElements } from "@/widgets/fullscreen-player/ui/PlayerUiElements";
 
 describe("PlayerUiElements queue control", () => {
   let container: HTMLDivElement;

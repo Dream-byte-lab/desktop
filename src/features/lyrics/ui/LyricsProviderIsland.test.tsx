@@ -34,9 +34,9 @@ import { LyricsNotchControls } from "./LyricsNotchControls";
 import {
   useLyricsStore,
   type LyricsProviderOption,
-} from "../store/lyricsStore";
-import { lyricsCache } from "../store/lyricsCache";
-import { parseRawLyrics } from "../engine/lyricsParser";
+} from "@/shared/lyrics/store/lyricsStore";
+import { lyricsCache } from "@/shared/lyrics/store/lyricsCache";
+import { parseRawLyrics } from "@/shared/lyrics/engine/lyricsParser";
 import type {
   LyricsCandidate,
   LyricsSyncLevel,
