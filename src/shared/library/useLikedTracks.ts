@@ -11,6 +11,11 @@ import {
   onLibraryChanged,
   refreshLibrary,
 } from "@/shared/cache/libraryCache";
+import {
+  readScreenCache,
+  subscribeScreenCache,
+  writeScreenCache,
+} from "@/shared/cache/screenCache";
 import { usePlayerStore } from "@/shared/playback/store/playerStore";
 import type { Track } from "@/shared/types";
 
@@ -119,20 +124,28 @@ function currentState() {
   return queryClient.getQueryState<LikedFetch>(likedTrackKeys.list(owner));
 }
 
-function serverData(): LikedData {
+const savedLikesKey = (owner: string) => `library:likes:${owner}`;
+
+function savedLikes(): LikedData | undefined {
+  const owner = sessionOwner();
+  return owner
+    ? readScreenCache<LikedData>(savedLikesKey(owner))?.data
+    : undefined;
+}
+
+function knownLikes(): LikedData | undefined {
   const data = currentState()?.data;
-  return data ? { tracks: data.tracks, total: data.total } : EMPTY;
+  return data ? { tracks: data.tracks, total: data.total } : savedLikes();
 }
 
 function buildView(): LikedView {
   const owner = sessionOwner();
   const state = currentState();
-  const base = state?.data
-    ? { tracks: state.data.tracks, total: state.data.total }
-    : EMPTY;
+  const known = knownLikes();
+  const base = known ?? EMPTY;
   const isLoading =
     owner !== null &&
-    !state?.data &&
+    !known &&
     (!state || state.status === "pending" || state.fetchStatus === "fetching");
   const error = owner !== null && state?.status === "error";
   if (optimisticOverrides.size === 0) return { data: base, isLoading, error };
@@ -251,7 +264,7 @@ function dropConfirmedOverrides(startSeq: number) {
 export function isTrackLikedNow(trackId: string): boolean {
   const override = optimisticOverrides.get(trackId);
   if (override !== undefined) return override.liked;
-  return serverData().tracks.some((t) => t.id === trackId);
+  return Boolean(knownLikes()?.tracks.some((t) => t.id === trackId));
 }
 
 function beginOptimistic(trackId: string, liked: boolean): OptimisticHandle {
@@ -352,7 +365,7 @@ function findKnownTrack(trackId: string): Track | undefined {
   if (player.currentTrack?.id === trackId) return player.currentTrack;
   const fromQueue = player.queue.find((item) => item.id === trackId);
   if (fromQueue) return fromQueue;
-  return serverData().tracks.find((item) => item.id === trackId);
+  return knownLikes()?.tracks.find((item) => item.id === trackId);
 }
 
 async function syncTrackLike(trackId: string, confirmed: boolean) {
@@ -470,16 +483,31 @@ queryClient.getQueryCache().subscribe((event) => {
   if (data && data !== appliedFetch) {
     appliedFetch = data;
     dropConfirmedOverrides(data.startSeq);
+    if (key[2]) {
+      const { tracks, total } = data;
+      writeScreenCache(savedLikesKey(String(key[2])), { tracks, total });
+    }
   }
   emit();
 });
 
+let stopWatchingSavedLikes: (() => void) | undefined;
+
+function watchSavedLikes(owner: string | null) {
+  stopWatchingSavedLikes?.();
+  stopWatchingSavedLikes = owner
+    ? subscribeScreenCache(savedLikesKey(owner), emit)
+    : undefined;
+}
+
 let lastOwner = sessionOwner();
+watchSavedLikes(lastOwner);
 
 subscribeAuthSession(() => {
   const owner = sessionOwner();
   if (owner === lastOwner) return;
   lastOwner = owner;
+  watchSavedLikes(owner);
   // A different account (or none): nothing from the previous account
   // — cache or optimistic intent — may leak across.
   optimisticOverrides.clear();

@@ -317,7 +317,10 @@ function LibraryPlaylistContent() {
                     </>
                   }
                   byline={
-                    isVisitor && playlistDetail ? (
+                    isVisitor &&
+                    playlistDetail &&
+                    (!currentUser?.id ||
+                      playlistDetail.author?.id !== currentUser.id) ? (
                       <PlaylistByline
                         person={playlistDetail.author ?? playlistDetail.owner}
                       />
@@ -416,15 +419,18 @@ function LibraryPlaylistContent() {
                     />
                   }
                   actions={
-                    <>
+                    <div className="@container mt-[16px] flex min-w-0 items-center gap-[8px]">
                       <Button
                         variant="primary"
                         onClick={handlePlayAll}
                         disabled={currentTracks.length === 0}
-                        className={`${HERO_BUTTON_CLASS} px-[22px]`}
+                        title={t("common.play_all")}
+                        className={`${HERO_BUTTON_CLASS} max-w-[160px] !px-[16px] @max-[620px]:!px-[12px]`}
                       >
                         <PlayIcon size={16} />
-                        <span>{t("common.play_all")}</span>
+                        <span className="truncate @max-[620px]:sr-only">
+                          {t("common.play_all")}
+                        </span>
                       </Button>
                       <Button
                         variant="secondary"
@@ -435,22 +441,18 @@ function LibraryPlaylistContent() {
                       >
                         <LuShuffle size={18} />
                       </Button>
-                    </>
-                  }
-                  trailingActions={
-                    <>
                       <TrackSearchField
                         search={search}
                         totalCount={currentTracks.length}
                         placeholder={t("track_search.placeholder_playlist")}
                         onSubmit={handleSearchSubmit}
-                        className={HERO_GLASS_CLASS}
+                        className={`${HERO_GLASS_CLASS} ml-auto min-w-0 @max-[550px]:[&_[aria-live]]:sr-only`}
                       />
                       <AddToQueueButton
                         tracks={sortedTracks}
                         title={viewData.title}
                         disabled={currentTracks.length === 0}
-                        className={`${HERO_BUTTON_CLASS} ${HERO_GLASS_BUTTON_CLASS} px-[22px] ${
+                        className={`${HERO_BUTTON_CLASS} ${HERO_GLASS_BUTTON_CLASS} max-w-[194px] !px-[14px] @max-[940px]:!px-[11px] ${
                           !isLikesMode ? "[&>*]:-translate-x-px" : ""
                         }`}
                       />
@@ -508,7 +510,7 @@ function LibraryPlaylistContent() {
                             clearCustomCover(identityCoverId);
                         }}
                       />
-                    </>
+                    </div>
                   }
                 />
                 {isLikesMode || decodedId ? (

@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useSyncExternalStore } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -243,6 +243,15 @@ const OUTPUT_SLIDE = {
 
 import { PlayerPopup, NO_PLACEMENT, type PopupPlacement } from "./PlayerPopup";
 
+const reducedMotionQuery = window.matchMedia?.(
+  "(prefers-reduced-motion: reduce)",
+);
+
+function subscribeReducedMotion(notify: () => void) {
+  reducedMotionQuery?.addEventListener("change", notify);
+  return () => reducedMotionQuery?.removeEventListener("change", notify);
+}
+
 function MiniPlayer({
   onQueueOpenChange,
   onQueueToggle,
@@ -250,6 +259,10 @@ function MiniPlayer({
   embedded = false,
 }: MiniPlayerProps) {
   const player = usePlayerState();
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    () => reducedMotionQuery?.matches ?? false,
+  );
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme
@@ -1078,7 +1091,10 @@ function MiniPlayer({
               </p>
             </div>
             {!isLocal && (
-              <button
+              <motion.button
+                layout={reducedMotion ? false : "position"}
+                layoutDependency={player.currentTrack?.id}
+                transition={{ layout: { duration: 0.25, ease: "easeOut" } }}
                 type="button"
                 aria-label={isLiked ? "Unlike" : "Like"}
                 className={`${iconButtonClass} shrink-0 transition-colors duration-150 pointer-events-auto prevent-seek ${
@@ -1091,7 +1107,7 @@ function MiniPlayer({
                 style={{ cursor: "pointer" }}
               >
                 {isLiked ? <HeartFill size={20} /> : <HeartLine size={20} />}
-              </button>
+              </motion.button>
             )}
           </div>
 

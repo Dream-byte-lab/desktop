@@ -40,6 +40,10 @@ No published one. The source builds on macOS (`pnpm electron:build:mac`, see
 the [README](../README.md)), but that route is untested by the maintainer and
 no macOS installer is released. Published builds are Windows and Linux.
 
+**Settings → About** shows the version of the running app. If it still
+shows an older version after an update, quit Linerave fully and reopen it —
+an older copy left running can come back to the front instead.
+
 ## I can't register ("429")
 
 Registration is limited to one account per IP address, so a 429 means an

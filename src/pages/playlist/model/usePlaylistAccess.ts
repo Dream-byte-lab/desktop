@@ -41,9 +41,15 @@ export function usePlaylistAccess({
   const cover = usePlaylistCover(canEdit ? decodedId : null);
   const hasCustomCover =
     summary?.customCover ?? playlistDetail?.customCover ?? false;
-  const originalAuthor = canEdit
+  // Hide your own byline: a playlist you authored does not need an
+  // "originally by" credit naming yourself.
+  const authorCandidate = canEdit
     ? (playlistDetail?.author ?? summary?.author ?? null)
     : null;
+  const originalAuthor =
+    authorCandidate && authorCandidate.id !== currentUserId
+      ? authorCandidate
+      : null;
 
   // Sharing copies the link and makes the playlist public so the
   // link works; there is no separate visibility toggle or visitor
